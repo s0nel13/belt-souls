@@ -15,10 +15,11 @@ import { createRoadWorldColliders } from './colliders';
 
 /**
  * «Дорога до босса» (~90 m dark-fantasy level): start plaza with bonfire and
- * weapon rack, warmup lane, courtyard with pillars, bridge, gothic fog gate
- * portal, vestibule, and the 18 m circular boss arena.
+ * weapon rack, warmup lane, courtyard with pillars, bridge viaduct, gothic fog
+ * gate gatehouse, vestibule, and the 18 m circular boss arena set against a
+ * misty mountain valley and distant ruined citadels.
  *
- * The level creates ZERO THREE.Light instances: the bonfire and two braziers
+ * The level creates ZERO THREE.Light instances: the bonfire and six braziers
  * export FlameSource descriptors so SceneRenderer feeds the single pooled warm
  * PointLight and the active dynamic light budget stays strictly <= 4.
  */
@@ -65,6 +66,8 @@ interface TransformSpec {
 }
 
 const TAU = Math.PI * 2;
+const TILE_SIZE = 2.4;
+const VALLEY_Y = -18;
 const ASH_COUNT = 160;
 const ASH_BOX = 24;
 const ASH_HALF = ASH_BOX * 0.5;
@@ -94,6 +97,232 @@ function mulberry32(seed: number): () => number {
 
 function finiteOr(value: number, fallback: number): number {
   return Number.isFinite(value) ? value : fallback;
+}
+
+function smoothstep01(t: number): number {
+  const c = Math.min(1, Math.max(0, t));
+  return c * c * (3 - 2 * c);
+}
+
+function hash2D(x: number, z: number, seed: number): number {
+  const value = Math.sin(x * 127.1 + z * 311.7 + seed * 74.7) * 43758.5453123;
+  return value - Math.floor(value);
+}
+
+function valueNoise2D(x: number, z: number, seed: number): number {
+  const x0 = Math.floor(x);
+  const z0 = Math.floor(z);
+  const fx = x - x0;
+  const fz = z - z0;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uz = fz * fz * (3 - 2 * fz);
+  const a = hash2D(x0, z0, seed);
+  const b = hash2D(x0 + 1, z0, seed);
+  const c = hash2D(x0, z0 + 1, seed);
+  const d = hash2D(x0 + 1, z0 + 1, seed);
+  return (a * (1 - ux) + b * ux) * (1 - uz) + (c * (1 - ux) + d * ux) * uz;
+}
+
+/** Height of the surrounding ridged mountain ranges above the valley floor. */
+function mountainHeightAt(x: number, z: number): number {
+  const ax = Math.abs(x);
+  let height = 0;
+  const sideT = smoothstep01((ax - 34) / 96);
+  if (sideT > 0) {
+    const ridgedBase = valueNoise2D(x * 0.032, z * 0.032, 1.7);
+    const ridged = 1 - Math.abs(ridgedBase * 2 - 1);
+    const peakShape = Math.pow(ridged, 1.35);
+    const detail = valueNoise2D(x * 0.105, z * 0.095, 5.3);
+    const fine = valueNoise2D(x * 0.26, z * 0.24, 8.9);
+    height = Math.max(
+      height,
+      sideT * (9 + peakShape * 32 + detail * 7 + fine * 2.5),
+    );
+  }
+  const farT = smoothstep01((-z - 148) / 76);
+  if (farT > 0) {
+    const farNoise = valueNoise2D(x * 0.024 + 3.1, z * 0.05, 9.2);
+    const farRidge = 1 - Math.abs(farNoise * 2 - 1);
+    const saddle = 0.22 + 0.78 * smoothstep01((ax - 8) / 46);
+    const farHeight =
+      (9 +
+        Math.pow(farRidge, 1.3) * 34 +
+        valueNoise2D(x * 0.085, z * 0.07, 13.1) * 6) *
+      saddle;
+    height = Math.max(height, farT * farHeight);
+  }
+  return height;
+}
+
+function terrainVisualHeightAt(x: number, z: number): number {
+  return VALLEY_Y - 0.55 + mountainHeightAt(x, z);
+}
+
+/**
+ * Box geometry with UVs scaled in real meters so a 512x512 ashlar texture
+ * keeps constant texel density on every floor, wall, parapet and arena block.
+ */
+function createTiledBoxGeometry(
+  width: number,
+  height: number,
+  depth: number,
+  tileSize = TILE_SIZE,
+): THREE.BoxGeometry {
+  const geometry = new THREE.BoxGeometry(width, height, depth);
+  const uv = geometry.getAttribute('uv') as THREE.BufferAttribute | undefined;
+  if (uv) {
+    // BoxGeometry face order: +X, -X, +Y, -Y, +Z, -Z (4 vertices per face).
+    const scalesU = [
+      depth / tileSize,
+      depth / tileSize,
+      width / tileSize,
+      width / tileSize,
+      width / tileSize,
+      width / tileSize,
+    ];
+    const scalesV = [
+      height / tileSize,
+      height / tileSize,
+      depth / tileSize,
+      depth / tileSize,
+      height / tileSize,
+      height / tileSize,
+    ];
+    for (let face = 0; face < 6; face++) {
+      const su = scalesU[face] ?? 1;
+      const sv = scalesV[face] ?? 1;
+      const base = face * 4;
+      for (let i = 0; i < 4; i++) {
+        const index = base + i;
+        uv.setXY(index, uv.getX(index) * su, uv.getY(index) * sv);
+      }
+    }
+    uv.needsUpdate = true;
+  }
+  return geometry;
+}
+
+function scaleGeometryUv(
+  geometry: THREE.BufferGeometry,
+  uScale: number,
+  vScale: number,
+): void {
+  const uv = geometry.getAttribute('uv') as THREE.BufferAttribute | undefined;
+  if (!uv) return;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, uv.getX(i) * uScale, uv.getY(i) * vScale);
+  }
+  uv.needsUpdate = true;
+}
+
+/** Tapered box (wider at the base) with metrically tiled UVs. */
+function createTaperedBoxGeometry(
+  bottomWidth: number,
+  bottomDepth: number,
+  topWidth: number,
+  topDepth: number,
+  height: number,
+  tileSize = TILE_SIZE,
+): THREE.BufferGeometry {
+  const geometry = new THREE.BoxGeometry(bottomWidth, height, bottomDepth);
+  const position = geometry.getAttribute('position') as THREE.BufferAttribute;
+  const scaleX = topWidth / bottomWidth;
+  const scaleZ = topDepth / bottomDepth;
+  for (let i = 0; i < position.count; i++) {
+    if (position.getY(i) > 0) {
+      position.setX(i, position.getX(i) * scaleX);
+      position.setZ(i, position.getZ(i) * scaleZ);
+    }
+  }
+  position.needsUpdate = true;
+
+  const uv = geometry.getAttribute('uv') as THREE.BufferAttribute | undefined;
+  if (uv) {
+    const avgWidth = (bottomWidth + topWidth) * 0.5;
+    const avgDepth = (bottomDepth + topDepth) * 0.5;
+    const scalesU = [
+      avgDepth / tileSize,
+      avgDepth / tileSize,
+      avgWidth / tileSize,
+      avgWidth / tileSize,
+      avgWidth / tileSize,
+      avgWidth / tileSize,
+    ];
+    const scalesV = [
+      height / tileSize,
+      height / tileSize,
+      avgDepth / tileSize,
+      avgDepth / tileSize,
+      height / tileSize,
+      height / tileSize,
+    ];
+    for (let face = 0; face < 6; face++) {
+      const su = scalesU[face] ?? 1;
+      const sv = scalesV[face] ?? 1;
+      const base = face * 4;
+      for (let i = 0; i < 4; i++) {
+        const index = base + i;
+        uv.setXY(index, uv.getX(index) * su, uv.getY(index) * sv);
+      }
+    }
+    uv.needsUpdate = true;
+  }
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+/** Merge simple indexed/non-indexed geometries that share position/normal/uv. */
+function mergeSimpleGeometries(
+  parts: readonly THREE.BufferGeometry[],
+): THREE.BufferGeometry {
+  const nonIndexed = parts.map((part) =>
+    part.index ? part.toNonIndexed() : part.clone(),
+  );
+  let totalVertices = 0;
+  for (let i = 0; i < nonIndexed.length; i++) {
+    totalVertices += nonIndexed[i]?.getAttribute('position')?.count ?? 0;
+  }
+  const positions = new Float32Array(totalVertices * 3);
+  const normals = new Float32Array(totalVertices * 3);
+  const uvs = new Float32Array(totalVertices * 2);
+  let vertexOffset = 0;
+  for (let i = 0; i < nonIndexed.length; i++) {
+    const part = nonIndexed[i];
+    if (!part) continue;
+    const pos = part.getAttribute('position') as THREE.BufferAttribute;
+    const nor = part.getAttribute('normal') as THREE.BufferAttribute | undefined;
+    const uv = part.getAttribute('uv') as THREE.BufferAttribute | undefined;
+    const count = pos.count;
+    for (let v = 0; v < count; v++) {
+      const dst = (vertexOffset + v) * 3;
+      positions[dst] = pos.getX(v);
+      positions[dst + 1] = pos.getY(v);
+      positions[dst + 2] = pos.getZ(v);
+      if (nor) {
+        normals[dst] = nor.getX(v);
+        normals[dst + 1] = nor.getY(v);
+        normals[dst + 2] = nor.getZ(v);
+      }
+      const uvDst = (vertexOffset + v) * 2;
+      if (uv) {
+        uvs[uvDst] = uv.getX(v);
+        uvs[uvDst + 1] = uv.getY(v);
+      }
+    }
+    vertexOffset += count;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geometry.computeBoundingSphere();
+  for (let i = 0; i < nonIndexed.length; i++) {
+    nonIndexed[i]?.dispose();
+  }
+  for (let i = 0; i < parts.length; i++) {
+    parts[i]?.dispose();
+  }
+  return geometry;
 }
 
 export class RoadToBossLevel {
@@ -182,6 +411,26 @@ export class RoadToBossLevel {
         baseIntensity: 2.15,
         phaseOffset: 3.1,
       },
+      {
+        position: { x: -3.8, y: 1.72, z: -86.2 },
+        baseIntensity: 2.15,
+        phaseOffset: 4.6,
+      },
+      {
+        position: { x: 3.8, y: 1.72, z: -86.2 },
+        baseIntensity: 2.15,
+        phaseOffset: 5.9,
+      },
+      {
+        position: { x: -5.2, y: 1.72, z: -94.5 },
+        baseIntensity: 2.3,
+        phaseOffset: 7.3,
+      },
+      {
+        position: { x: 5.2, y: 1.72, z: -94.5 },
+        baseIntensity: 2.3,
+        phaseOffset: 8.6,
+      },
     ];
 
     // Shared unit primitives (tracked once for disposal).
@@ -220,14 +469,8 @@ export class RoadToBossLevel {
         roughness: 1,
       }),
     );
-    const abyssMaterial = this.trackMaterial(
-      new THREE.MeshBasicMaterial({
-        color: 0x05070b,
-        toneMapped: false,
-      }),
-    );
 
-    this.buildFloorAndWalls(unitBox, abyssMaterial);
+    this.buildFloorAndWalls();
     this.buildArena();
     this.fogGate = this.buildFogGate();
 
@@ -241,6 +484,9 @@ export class RoadToBossLevel {
       gravestoneGeometry,
       merlonGeometry,
     );
+    this.buildBridgeViaduct();
+    this.buildArchitecturalDetails();
+    this.buildBackdrop();
 
     this.buildBonfire(
       unitCylinder,
@@ -465,10 +711,7 @@ export class RoadToBossLevel {
     return mesh;
   }
 
-  private buildFloorAndWalls(
-    unitBox: THREE.BufferGeometry,
-    abyssMaterial: THREE.Material,
-  ): void {
+  private buildFloorAndWalls(): void {
     const floorMaterial = this.materials.ancientStone;
     const trimMaterial = this.materials.stoneTrim;
 
@@ -482,29 +725,43 @@ export class RoadToBossLevel {
     for (let i = 0; i < floorSpecs.length; i++) {
       const spec = floorSpecs[i];
       if (!spec) continue;
+      const geometry = this.trackGeometry(
+        createTiledBoxGeometry(spec.w, 0.5, spec.d),
+      );
       this.addMesh(
         this.group,
-        unitBox,
+        geometry,
         floorMaterial,
         spec.x,
         -0.25,
         spec.z,
-        spec.w,
-        0.5,
-        spec.d,
+        1,
+        1,
+        1,
         false,
         true,
       );
     }
 
-    // Dark abyss far below the bridge so the void reads through the parapets.
-    const abyssGeometry = this.trackGeometry(new THREE.PlaneGeometry(150, 150));
-    const abyss = new THREE.Mesh(abyssGeometry, abyssMaterial);
-    abyss.rotation.x = -Math.PI / 2;
-    abyss.position.set(0, -7, -72);
-    abyss.castShadow = false;
-    abyss.receiveShadow = false;
-    this.group.add(abyss);
+    // Castle escarpment foundation grounding the plaza, lane and courtyard
+    // as a rocky promontory rising above the misty valley.
+    const foundationGeometry = this.trackGeometry(
+      createTaperedBoxGeometry(32, 79, 21, 68.6, 17.7),
+    );
+    const foundation = this.addMesh(
+      this.group,
+      foundationGeometry,
+      floorMaterial,
+      0,
+      -9.35,
+      -24.7,
+      1,
+      1,
+      1,
+      false,
+      true,
+    );
+    foundation.name = 'CastleCliffFoundation';
 
     // Wall blocks exactly follow the collision AABBs (inner faces match colliders).
     const wallMaterial = this.materials.ancientStone;
@@ -515,33 +772,43 @@ export class RoadToBossLevel {
       const width = box.maxX - box.minX;
       const depth = box.maxZ - box.minZ;
       if (width <= 0 || depth <= 0) continue;
+      const isBridgeParapet =
+        Math.abs(box.minZ + 88) < 0.01 && Math.abs(box.maxZ + 58) < 0.01;
+      if (isBridgeParapet) continue;
       const height = this.wallHeightFor(box);
       const cx = (box.minX + box.maxX) * 0.5;
       const cz = (box.minZ + box.maxZ) * 0.5;
+      const visualHeight = height + 0.5;
+      const wallGeometry = this.trackGeometry(
+        createTiledBoxGeometry(width, visualHeight, depth),
+      );
       this.addMesh(
         this.group,
-        unitBox,
+        wallGeometry,
         wallMaterial,
         cx,
-        height * 0.5,
+        (height - 0.5) * 0.5,
         cz,
-        width,
-        height,
-        depth,
+        1,
+        1,
+        1,
         true,
         true,
       );
       // Stacked cornice cap for authored silhouette.
+      const capGeometry = this.trackGeometry(
+        createTiledBoxGeometry(width + 0.12, 0.14, depth + 0.12),
+      );
       this.addMesh(
         this.group,
-        unitBox,
+        capGeometry,
         trimMaterial,
         cx,
-        height + 0.05,
+        height + 0.06,
         cz,
-        width + 0.08,
-        0.1,
-        depth + 0.08,
+        1,
+        1,
+        1,
         true,
         true,
       );
@@ -561,6 +828,8 @@ export class RoadToBossLevel {
     const floorGeometry = this.trackGeometry(
       new THREE.CircleGeometry(ARENA_RADIUS + 0.12, 64),
     );
+    const arenaFloorUvScale = (ARENA_RADIUS * 2) / 2.6;
+    scaleGeometryUv(floorGeometry, arenaFloorUvScale, arenaFloorUvScale);
     const floor = new THREE.Mesh(floorGeometry, this.materials.ancientStone);
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(0, 0.004, ARENA_CENTER_Z);
@@ -597,10 +866,11 @@ export class RoadToBossLevel {
 
     const gapHalfAngle = 0.24;
     const thetaLength = TAU - gapHalfAngle * 2;
+    const wallRadius = ARENA_RADIUS + 0.16;
     const wallGeometry = this.trackGeometry(
       new THREE.CylinderGeometry(
-        ARENA_RADIUS + 0.16,
-        ARENA_RADIUS + 0.16,
+        wallRadius,
+        wallRadius,
         2.6,
         64,
         1,
@@ -609,16 +879,19 @@ export class RoadToBossLevel {
         thetaLength,
       ),
     );
+    const wallArc = TAU * wallRadius * (thetaLength / TAU);
+    scaleGeometryUv(wallGeometry, wallArc / 2.6, 2.6 / 2.6);
     const wall = new THREE.Mesh(wallGeometry, wallMaterial);
     wall.position.set(0, 1.3, ARENA_CENTER_Z);
     wall.castShadow = true;
     wall.receiveShadow = true;
     this.group.add(wall);
 
+    const rimRadius = ARENA_RADIUS + 0.26;
     const rimGeometry = this.trackGeometry(
       new THREE.CylinderGeometry(
-        ARENA_RADIUS + 0.26,
-        ARENA_RADIUS + 0.26,
+        rimRadius,
+        rimRadius,
         0.22,
         64,
         1,
@@ -627,6 +900,8 @@ export class RoadToBossLevel {
         thetaLength,
       ),
     );
+    const rimArc = TAU * rimRadius * (thetaLength / TAU);
+    scaleGeometryUv(rimGeometry, rimArc / 2.6, 0.22 / 2.6);
     const rim = new THREE.Mesh(rimGeometry, wallMaterial);
     rim.position.set(0, 2.54, ARENA_CENTER_Z);
     rim.castShadow = true;
@@ -714,6 +989,197 @@ export class RoadToBossLevel {
     return this.trackGeometry(geometry);
   }
 
+  private createBalusterGeometry(): THREE.LatheGeometry {
+    const profile: THREE.Vector2[] = [
+      new THREE.Vector2(0, 0),
+      new THREE.Vector2(0.12, 0),
+      new THREE.Vector2(0.12, 0.045),
+      new THREE.Vector2(0.085, 0.075),
+      new THREE.Vector2(0.07, 0.12),
+      new THREE.Vector2(0.105, 0.175),
+      new THREE.Vector2(0.135, 0.245),
+      new THREE.Vector2(0.115, 0.315),
+      new THREE.Vector2(0.078, 0.365),
+      new THREE.Vector2(0.095, 0.41),
+      new THREE.Vector2(0.128, 0.455),
+      new THREE.Vector2(0.115, 0.5),
+      new THREE.Vector2(0.075, 0.525),
+      new THREE.Vector2(0.075, 0.55),
+      new THREE.Vector2(0, 0.55),
+    ];
+    return this.trackGeometry(new THREE.LatheGeometry(profile, 8));
+  }
+
+  private createBrokenColumnGeometry(
+    base: THREE.BufferGeometry,
+  ): THREE.BufferGeometry {
+    const geometry = this.trackGeometry(base.clone());
+    const position = geometry.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < position.count; i++) {
+      const y = position.getY(i);
+      if (y <= 3.05) continue;
+      const x = position.getX(i);
+      const z = position.getZ(i);
+      const angle = Math.atan2(z, x);
+      const jag =
+        0.5 +
+        0.32 * Math.sin(angle * 3 + 1.1) +
+        0.18 * Math.sin(angle * 7 + 0.4);
+      const clampedJag = Math.max(0.16, Math.min(1, jag));
+      const topY = 3.05 + (y - 3.05) * (0.25 + clampedJag * 0.85);
+      position.setY(i, topY);
+      position.setX(i, x * (1 + 0.035 * clampedJag));
+      position.setZ(i, z * (1 + 0.045 * (1 - clampedJag)));
+    }
+    position.needsUpdate = true;
+    geometry.computeVertexNormals();
+    geometry.computeBoundingSphere();
+    return geometry;
+  }
+
+  private createButtressGeometry(): THREE.ExtrudeGeometry {
+    // Local +X is projection away from the wall, local Z is wall-tangent width.
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0);
+    shape.lineTo(1.05, 0);
+    shape.lineTo(1.05, 0.72);
+    shape.lineTo(0.82, 0.95);
+    shape.lineTo(0.82, 1.92);
+    shape.lineTo(0.58, 2.14);
+    shape.lineTo(0.58, 2.82);
+    shape.lineTo(0.34, 3.02);
+    shape.lineTo(0.34, 3.38);
+    shape.lineTo(0, 3.38);
+    shape.closePath();
+    const geometry = new THREE.ExtrudeGeometry(shape, {
+      depth: 1.02,
+      bevelEnabled: true,
+      bevelThickness: 0.05,
+      bevelSize: 0.05,
+      bevelSegments: 1,
+      curveSegments: 1,
+    });
+    geometry.translate(0, 0, -0.51);
+    scaleGeometryUv(geometry, 1 / TILE_SIZE, 1 / TILE_SIZE);
+    geometry.computeVertexNormals();
+    return this.trackGeometry(geometry);
+  }
+
+  private createBannerGeometry(): THREE.ShapeGeometry {
+    const shape = new THREE.Shape();
+    shape.moveTo(-0.48, 0);
+    shape.lineTo(0.48, 0);
+    shape.lineTo(0.46, -1.72);
+    shape.lineTo(0.31, -2.32);
+    shape.lineTo(0.16, -1.84);
+    shape.lineTo(0.0, -2.48);
+    shape.lineTo(-0.17, -1.78);
+    shape.lineTo(-0.33, -2.18);
+    shape.lineTo(-0.47, -1.62);
+    shape.closePath();
+    const geometry = new THREE.ShapeGeometry(shape, 1);
+    scaleGeometryUv(geometry, 1.2, 1.2);
+    geometry.computeVertexNormals();
+    return this.trackGeometry(geometry);
+  }
+
+  private createBannerRodGeometry(): THREE.CylinderGeometry {
+    const geometry = new THREE.CylinderGeometry(0.045, 0.045, 1.14, 6);
+    geometry.rotateZ(Math.PI / 2);
+    return this.trackGeometry(geometry);
+  }
+
+  private createLancetArchGeometry(): THREE.ExtrudeGeometry {
+    const shape = new THREE.Shape();
+    shape.moveTo(-0.46, 0);
+    shape.lineTo(0.46, 0);
+    shape.lineTo(0.46, 1.55);
+    shape.quadraticCurveTo(0.42, 2.08, 0, 2.48);
+    shape.quadraticCurveTo(-0.42, 2.08, -0.46, 1.55);
+    shape.closePath();
+    const geometry = new THREE.ExtrudeGeometry(shape, {
+      depth: 0.09,
+      bevelEnabled: false,
+      curveSegments: 6,
+    });
+    geometry.translate(0, 0, -0.045);
+    scaleGeometryUv(geometry, 1 / TILE_SIZE, 1 / TILE_SIZE);
+    geometry.computeVertexNormals();
+    return this.trackGeometry(geometry);
+  }
+
+  private createViaductArchGeometry(): THREE.ExtrudeGeometry {
+    // Inverted gothic arch frame spanning between viaduct piers.
+    const shape = new THREE.Shape();
+    shape.moveTo(-3.2, 0);
+    shape.lineTo(-3.2, 7.2);
+    shape.lineTo(3.2, 7.2);
+    shape.lineTo(3.2, 0);
+    shape.lineTo(2.55, 0);
+    shape.lineTo(2.55, 2.75);
+    shape.quadraticCurveTo(2.3, 4.75, 0, 5.72);
+    shape.quadraticCurveTo(-2.3, 4.75, -2.55, 2.75);
+    shape.lineTo(-2.55, 0);
+    shape.closePath();
+    const geometry = new THREE.ExtrudeGeometry(shape, {
+      depth: 0.85,
+      bevelEnabled: false,
+      curveSegments: 8,
+    });
+    geometry.translate(0, 0, -0.425);
+    scaleGeometryUv(geometry, 1 / TILE_SIZE, 1 / TILE_SIZE);
+    geometry.computeVertexNormals();
+    return this.trackGeometry(geometry);
+  }
+
+  private createArenaArchGeometry(): THREE.ExtrudeGeometry {
+    // Ruined pointed arch lintel with a jagged broken upper profile.
+    const shape = new THREE.Shape();
+    shape.moveTo(-3.9, 0);
+    shape.lineTo(-3.9, 2.32);
+    shape.lineTo(-3.15, 2.58);
+    shape.lineTo(-2.1, 2.36);
+    shape.lineTo(-0.72, 2.6);
+    shape.lineTo(0.88, 2.38);
+    shape.lineTo(2.35, 2.56);
+    shape.lineTo(3.9, 2.3);
+    shape.lineTo(3.9, 0);
+    shape.lineTo(3.0, 0);
+    shape.lineTo(3.0, 0.55);
+    shape.quadraticCurveTo(2.72, 1.62, 0, 2.06);
+    shape.quadraticCurveTo(-2.72, 1.62, -3.0, 0.55);
+    shape.lineTo(-3.0, 0);
+    shape.closePath();
+    const geometry = new THREE.ExtrudeGeometry(shape, {
+      depth: 0.55,
+      bevelEnabled: false,
+      curveSegments: 8,
+    });
+    geometry.translate(0, 0, -0.275);
+    scaleGeometryUv(geometry, 1 / TILE_SIZE, 1 / TILE_SIZE);
+    geometry.computeVertexNormals();
+    return this.trackGeometry(geometry);
+  }
+
+  private createPineGeometry(): THREE.BufferGeometry {
+    const tiers: readonly { radius: number; height: number; y: number }[] = [
+      { radius: 0.2, height: 1.4, y: 0 },
+      { radius: 1.12, height: 2.35, y: 0.85 },
+      { radius: 0.88, height: 2.15, y: 2.2 },
+      { radius: 0.62, height: 1.95, y: 3.35 },
+      { radius: 0.36, height: 1.55, y: 4.4 },
+    ];
+    const parts: THREE.ConeGeometry[] = [];
+    for (let i = 0; i < tiers.length; i++) {
+      const tier = tiers[i];
+      if (!tier) continue;
+      const cone = new THREE.ConeGeometry(tier.radius, tier.height, 7, 1, false);
+      cone.translate(0, tier.y + tier.height * 0.5, 0);
+      parts.push(cone);
+    }
+    return this.trackGeometry(mergeSimpleGeometries(parts));
+  }
+
   private setInstances(
     mesh: THREE.InstancedMesh,
     transforms: readonly TransformSpec[],
@@ -777,7 +1243,7 @@ export class RoadToBossLevel {
     );
     portal.name = 'FogGatePortal';
 
-    // --- Repeated columns: courtyard pillars, bridge pilasters, arena rim ---
+    // --- Repeated columns: courtyard pillars, bridge pinnacles, arena ring ---
     const columnTransforms: TransformSpec[] = [];
     for (let i = 0; i < this.colliders.cylinders.length; i++) {
       const cylinder = this.colliders.cylinders[i];
@@ -799,36 +1265,51 @@ export class RoadToBossLevel {
       if (z === undefined) continue;
       for (let side = -1; side <= 1; side += 2) {
         columnTransforms.push({
-          x: side * 4.78,
+          x: side * 4.95,
           y: 0,
           z,
-          sx: 0.68,
+          sx: 0.6,
           sy: 0.98,
-          sz: 0.68,
+          sz: 0.6,
         });
       }
     }
 
+    interface ArenaColumnInfo {
+      angle: number;
+      height: number;
+    }
     const arenaColumnAngles: number[] = [];
+    const arenaColumnInfo: ArenaColumnInfo[] = [];
+    const arenaRuinFloors = new Set<number>([1, 5, 9, 13]);
     const arenaColumnCount = 14;
     const arenaGapAngle = 0.28;
+    const arenaColumnRadius = 18.45;
+    const brokenColumnTransforms: TransformSpec[] = [];
+    const brokenColumnGeometry = this.createBrokenColumnGeometry(columnGeometry);
     for (let i = 0; i < arenaColumnCount; i++) {
       const angle =
         arenaGapAngle +
         (i / (arenaColumnCount - 1)) * (TAU - arenaGapAngle * 2);
       arenaColumnAngles.push(angle);
-      const broken = i % 5 === 2;
-      const sy = broken ? 0.74 + rand() * 0.08 : 1.02 + rand() * 0.16;
-      const radius = 18.45;
-      columnTransforms.push({
-        x: Math.sin(angle) * radius,
+      const broken = arenaRuinFloors.has(i);
+      const sy = broken ? 1.12 + rand() * 0.3 : 1.52 + rand() * 0.28;
+      const transform: TransformSpec = {
+        x: Math.sin(angle) * arenaColumnRadius,
         y: 0,
-        z: ARENA_CENTER_Z + Math.cos(angle) * radius,
+        z: ARENA_CENTER_Z + Math.cos(angle) * arenaColumnRadius,
         sx: 0.72,
         sy,
         sz: 0.72,
         ry: angle + (rand() - 0.5) * 0.2,
-      });
+      };
+      if (broken) {
+        brokenColumnTransforms.push(transform);
+        arenaColumnInfo.push({ angle, height: 3.85 * sy });
+      } else {
+        columnTransforms.push(transform);
+        arenaColumnInfo.push({ angle, height: 4.3 * sy });
+      }
     }
 
     const columnMesh = new THREE.InstancedMesh(
@@ -838,6 +1319,42 @@ export class RoadToBossLevel {
     );
     columnMesh.name = 'GothicColumns';
     this.setInstances(columnMesh, columnTransforms);
+
+    const brokenColumnMesh = new THREE.InstancedMesh(
+      brokenColumnGeometry,
+      stoneMaterial,
+      brokenColumnTransforms.length,
+    );
+    brokenColumnMesh.name = 'BrokenGothicColumns';
+    this.setInstances(brokenColumnMesh, brokenColumnTransforms);
+
+    // --- Broken stone arch lintels linking the surviving arena pillars ---
+    const arenaArchGeometry = this.createArenaArchGeometry();
+    const arenaArchTransforms: TransformSpec[] = [];
+    for (let i = 0; i < arenaColumnInfo.length - 1; i++) {
+      const left = arenaColumnInfo[i];
+      const right = arenaColumnInfo[i + 1];
+      if (!left || !right) continue;
+      if (arenaRuinFloors.has(i) || arenaRuinFloors.has(i + 1)) continue;
+      if ((i + 1) % 5 === 3) continue;
+      const midAngle = (left.angle + right.angle) * 0.5;
+      arenaArchTransforms.push({
+        x: Math.sin(midAngle) * arenaColumnRadius,
+        y: 4.72 + rand() * 0.34,
+        z: ARENA_CENTER_Z + Math.cos(midAngle) * arenaColumnRadius,
+        sx: 0.93,
+        sy: 0.9 + rand() * 0.12,
+        sz: 1,
+        ry: midAngle,
+      });
+    }
+    const arenaArchMesh = new THREE.InstancedMesh(
+      arenaArchGeometry,
+      trimMaterial,
+      arenaArchTransforms.length,
+    );
+    arenaArchMesh.name = 'ArenaBrokenArchLintels';
+    this.setInstances(arenaArchMesh, arenaArchTransforms);
 
     // --- Repeated roadside gravestones ---
     const graveSpots: readonly (readonly [number, number])[] = [
@@ -884,21 +1401,56 @@ export class RoadToBossLevel {
     gravestoneMesh.name = 'Gravestones';
     this.setInstances(gravestoneMesh, gravestoneTransforms);
 
-    // --- Repeated parapet merlons on the bridge and arena rim ---
+    // --- Battlements along the plaza, lane and courtyard walls ---
     const merlonTransforms: TransformSpec[] = [];
-    for (let z = -59.8; z >= -86.8; z -= 2.3) {
+    for (let z = -9.2; z <= 7.5; z += 1.78) {
       for (let side = -1; side <= 1; side += 2) {
         merlonTransforms.push({
-          x: side * 4.78,
-          y: 1.15,
+          x: side * 7.5,
+          y: 3.08,
           z,
-          sx: 0.55,
-          sy: 1.05,
-          sz: 1.6,
+          sx: 1.05,
+          sy: 0.78,
+          sz: 2.0,
+        });
+      }
+    }
+    for (let x = -7.15; x <= 7.15; x += 1.7) {
+      merlonTransforms.push({
+        x,
+        y: 4.26,
+        z: 8.5,
+        sx: 2.0,
+        sy: 0.82,
+        sz: 1.05,
+      });
+    }
+    for (let z = -29.1; z <= -11.1; z += 1.82) {
+      for (let side = -1; side <= 1; side += 2) {
+        merlonTransforms.push({
+          x: side * 5.5,
+          y: 3.08,
+          z,
+          sx: 1.05,
+          sy: 0.78,
+          sz: 2.0,
+        });
+      }
+    }
+    for (let z = -57.2; z <= -30.8; z += 1.78) {
+      for (let side = -1; side <= 1; side += 2) {
+        merlonTransforms.push({
+          x: side * 9.5,
+          y: 3.28,
+          z,
+          sx: 1.12,
+          sy: 0.8,
+          sz: 2.1,
         });
       }
     }
 
+    // --- Repeated parapet merlons on the arena rim ---
     const arenaMerlonCount = 28;
     const merlonGapAngle = 0.42;
     for (let i = 0; i < arenaMerlonCount; i++) {
@@ -935,6 +1487,1071 @@ export class RoadToBossLevel {
     );
     merlonMesh.name = 'ParapetMerlons';
     this.setInstances(merlonMesh, merlonTransforms);
+  }
+
+  private buildBridgeViaduct(): void {
+    const stone = this.materials.ancientStone;
+    const trim = this.materials.stoneTrim;
+    const railX = 4.65;
+    const bridgeCenterZ = -73;
+    const bridgeLength = 30;
+    const plinthTop = 0.36;
+
+    const plinthGeometry = this.trackGeometry(
+      createTiledBoxGeometry(0.92, plinthTop, bridgeLength),
+    );
+    const plinthSkirtGeometry = this.trackGeometry(
+      createTiledBoxGeometry(1.04, 0.16, bridgeLength),
+    );
+    const handrailGeometry = this.trackGeometry(
+      createTiledBoxGeometry(0.68, 0.17, bridgeLength),
+    );
+    const handrailCapGeometry = this.trackGeometry(
+      createTiledBoxGeometry(0.78, 0.06, bridgeLength),
+    );
+    const balusterGeometry = this.createBalusterGeometry();
+    const newelGeometry = this.trackGeometry(
+      createTiledBoxGeometry(0.46, 1.24, 0.46),
+    );
+    newelGeometry.translate(0, 0.62, 0);
+    const newelCapGeometry = this.trackGeometry(
+      new THREE.ConeGeometry(0.38, 0.34, 4),
+    );
+    newelCapGeometry.rotateY(Math.PI / 4);
+    newelCapGeometry.translate(0, 0.17, 0);
+
+    for (let side = -1; side <= 1; side += 2) {
+      this.addMesh(
+        this.group,
+        plinthSkirtGeometry,
+        stone,
+        side * (railX + 0.07),
+        0.08,
+        bridgeCenterZ,
+        1,
+        1,
+        1,
+        true,
+        true,
+      );
+      this.addMesh(
+        this.group,
+        plinthGeometry,
+        stone,
+        side * (railX + 0.07),
+        plinthTop * 0.5,
+        bridgeCenterZ,
+        1,
+        1,
+        1,
+        true,
+        true,
+      );
+      this.addMesh(
+        this.group,
+        handrailGeometry,
+        trim,
+        side * railX,
+        0.995,
+        bridgeCenterZ,
+        1,
+        1,
+        1,
+        true,
+        true,
+      );
+      this.addMesh(
+        this.group,
+        handrailCapGeometry,
+        trim,
+        side * railX,
+        1.11,
+        bridgeCenterZ,
+        1,
+        1,
+        1,
+        true,
+        true,
+      );
+    }
+
+    const newelPositions = [-59.0, -64.0, -69.0, -74.0, -79.0, -84.0, -87.35];
+    const balusterTransforms: TransformSpec[] = [];
+    for (let side = -1; side <= 1; side += 2) {
+      for (let z = -58.45; z >= -87.55; z -= 0.58) {
+        let nearNewel = false;
+        for (let n = 0; n < newelPositions.length; n++) {
+          const nz = newelPositions[n];
+          if (nz !== undefined && Math.abs(z - nz) < 0.34) {
+            nearNewel = true;
+            break;
+          }
+        }
+        if (nearNewel) continue;
+        balusterTransforms.push({
+          x: side * railX,
+          y: plinthTop,
+          z,
+          sx: 1,
+          sy: 1,
+          sz: 1,
+        });
+      }
+    }
+    const balusterMesh = new THREE.InstancedMesh(
+      balusterGeometry,
+      trim,
+      balusterTransforms.length,
+    );
+    balusterMesh.name = 'BridgeBalusters';
+    this.setInstances(balusterMesh, balusterTransforms);
+
+    const newelTransforms: TransformSpec[] = [];
+    const newelCapTransforms: TransformSpec[] = [];
+    for (let side = -1; side <= 1; side += 2) {
+      for (let i = 0; i < newelPositions.length; i++) {
+        const z = newelPositions[i];
+        if (z === undefined) continue;
+        newelTransforms.push({
+          x: side * railX,
+          y: 0,
+          z,
+          sx: 1,
+          sy: 1,
+          sz: 1,
+        });
+        newelCapTransforms.push({
+          x: side * railX,
+          y: 1.24,
+          z,
+          sx: 1,
+          sy: 1,
+          sz: 1,
+        });
+      }
+    }
+    const newelMesh = new THREE.InstancedMesh(
+      newelGeometry,
+      stone,
+      newelTransforms.length,
+    );
+    newelMesh.name = 'BridgeNewelPosts';
+    this.setInstances(newelMesh, newelTransforms);
+    const newelCapMesh = new THREE.InstancedMesh(
+      newelCapGeometry,
+      trim,
+      newelCapTransforms.length,
+    );
+    newelCapMesh.name = 'BridgeNewelCaps';
+    this.setInstances(newelCapMesh, newelCapTransforms);
+
+    // --- Under-deck viaduct: massive piers, gothic arches and deck beams ---
+    const pierGeometry = this.trackGeometry(
+      createTaperedBoxGeometry(2.7, 2.7, 1.45, 1.45, 17.6),
+    );
+    const pierBaseGeometry = this.trackGeometry(
+      createTiledBoxGeometry(3.15, 1.4, 3.15),
+    );
+    const pierCapGeometry = this.trackGeometry(
+      createTiledBoxGeometry(1.85, 0.55, 1.85),
+    );
+    const viaductArchGeometry = this.createViaductArchGeometry();
+    const bridgeBeamGeometry = this.trackGeometry(
+      createTiledBoxGeometry(1.02, 0.45, bridgeLength),
+    );
+
+    for (let side = -1; side <= 1; side += 2) {
+      this.addMesh(
+        this.group,
+        bridgeBeamGeometry,
+        stone,
+        side * (railX + 0.07),
+        -0.725,
+        bridgeCenterZ,
+        1,
+        1,
+        1,
+        true,
+        true,
+      );
+    }
+
+    const pierZ = [-60, -67, -74, -81, -87.5];
+    const pierTransforms: TransformSpec[] = [];
+    const pierBaseTransforms: TransformSpec[] = [];
+    const pierCapTransforms: TransformSpec[] = [];
+    for (let i = 0; i < pierZ.length; i++) {
+      const z = pierZ[i];
+      if (z === undefined) continue;
+      for (let side = -1; side <= 1; side += 2) {
+        const x = side * 3.2;
+        pierTransforms.push({ x, y: -9.35, z, sx: 1, sy: 1, sz: 1 });
+        pierBaseTransforms.push({ x, y: -17.3, z, sx: 1, sy: 1, sz: 1 });
+        pierCapTransforms.push({ x, y: -0.85, z, sx: 1, sy: 1, sz: 1 });
+      }
+    }
+    const pierMesh = new THREE.InstancedMesh(
+      pierGeometry,
+      stone,
+      pierTransforms.length,
+    );
+    pierMesh.name = 'ViaductPiers';
+    this.setInstances(pierMesh, pierTransforms);
+    const pierBaseMesh = new THREE.InstancedMesh(
+      pierBaseGeometry,
+      stone,
+      pierBaseTransforms.length,
+    );
+    pierBaseMesh.name = 'ViaductPierFootings';
+    this.setInstances(pierBaseMesh, pierBaseTransforms);
+    const pierCapMesh = new THREE.InstancedMesh(
+      pierCapGeometry,
+      trim,
+      pierCapTransforms.length,
+    );
+    pierCapMesh.name = 'ViaductPierCaps';
+    this.setInstances(pierCapMesh, pierCapTransforms);
+
+    const bayCenters = [-63.5, -70.5, -77.5, -84.25];
+    const archTransforms: TransformSpec[] = [];
+    for (let i = 0; i < bayCenters.length; i++) {
+      const z = bayCenters[i];
+      if (z === undefined) continue;
+      const widthScale = i === bayCenters.length - 1 ? 0.95 : 1;
+      for (let side = -1; side <= 1; side += 2) {
+        archTransforms.push({
+          x: side * 3.2,
+          y: -8.15,
+          z,
+          sx: widthScale,
+          sy: 1,
+          sz: 1,
+          ry: Math.PI / 2,
+        });
+      }
+    }
+    const archMesh = new THREE.InstancedMesh(
+      viaductArchGeometry,
+      stone,
+      archTransforms.length,
+    );
+    archMesh.name = 'ViaductGothicArches';
+    this.setInstances(archMesh, archTransforms);
+  }
+
+  private buildArchitecturalDetails(): void {
+    const stone = this.materials.ancientStone;
+    const trim = this.materials.stoneTrim;
+
+    // --- Stepped tapered stone buttresses on outer wall faces ---
+    const buttressGeometry = this.createButtressGeometry();
+    const buttressTransforms: TransformSpec[] = [];
+    const addButtresses = (
+      side: number,
+      faceX: number,
+      zList: readonly number[],
+      sy: number,
+    ): void => {
+      const ry = side > 0 ? 0 : Math.PI;
+      for (let i = 0; i < zList.length; i++) {
+        const z = zList[i];
+        if (z === undefined) continue;
+        buttressTransforms.push({
+          x: faceX,
+          y: 0,
+          z,
+          sx: 1,
+          sy,
+          sz: 1,
+          ry,
+        });
+      }
+    };
+    addButtresses(1, 8, [-8.2, -3.4, 1.4, 6.2], 1.02);
+    addButtresses(-1, -8, [-8.2, -3.4, 1.4, 6.2], 1.02);
+    const backButtressX = [-6.2, -2.1, 2.1, 6.2];
+    for (let i = 0; i < backButtressX.length; i++) {
+      const x = backButtressX[i];
+      if (x === undefined) continue;
+      buttressTransforms.push({
+        x,
+        y: 0,
+        z: 9,
+        sx: 1,
+        sy: 1.26,
+        sz: 1,
+        ry: -Math.PI / 2,
+      });
+    }
+    addButtresses(1, 6, [-12.2, -16.6, -21, -25.4, -29], 0.95);
+    addButtresses(-1, -6, [-12.2, -16.6, -21, -25.4, -29], 0.95);
+    addButtresses(1, 10, [-31.4, -36.2, -41, -45.8, -50.6, -55.8], 1.02);
+    addButtresses(-1, -10, [-31.4, -36.2, -41, -45.8, -50.6, -55.8], 1.02);
+    const buttressMesh = new THREE.InstancedMesh(
+      buttressGeometry,
+      stone,
+      buttressTransforms.length,
+    );
+    buttressMesh.name = 'WallButtresses';
+    this.setInstances(buttressMesh, buttressTransforms);
+
+    // --- Shallow stepped engaged buttresses on interior wall faces ---
+    const interiorButtressTransforms: TransformSpec[] = [];
+    const addInteriorButtresses = (
+      faceX: number,
+      inwardRy: number,
+      zList: readonly number[],
+      wallHeight: number,
+    ): void => {
+      const sy = wallHeight / 3.38;
+      for (let i = 0; i < zList.length; i++) {
+        const z = zList[i];
+        if (z === undefined) continue;
+        interiorButtressTransforms.push({
+          x: faceX,
+          y: 0,
+          z,
+          sx: 0.19,
+          sy,
+          sz: 0.74,
+          ry: inwardRy,
+        });
+      }
+    };
+    addInteriorButtresses(7, Math.PI, [-7.5, -3, 1.5, 6], 3);
+    addInteriorButtresses(-7, 0, [-7.5, -3, 1.5, 6], 3);
+    addInteriorButtresses(5, Math.PI, [-12.5, -17, -21.5, -26, -28.8], 3);
+    addInteriorButtresses(-5, 0, [-12.5, -17, -21.5, -26, -28.8], 3);
+    addInteriorButtresses(9, Math.PI, [-32, -38.5, -45, -51.5, -56.5], 3.2);
+    addInteriorButtresses(-9, 0, [-32, -38.5, -45, -51.5, -56.5], 3.2);
+    const backInteriorX = [-6, -2, 2, 6];
+    for (let i = 0; i < backInteriorX.length; i++) {
+      const x = backInteriorX[i];
+      if (x === undefined) continue;
+      interiorButtressTransforms.push({
+        x,
+        y: 0,
+        z: 8,
+        sx: 0.19,
+        sy: 4.2 / 3.38,
+        sz: 0.78,
+        ry: Math.PI / 2,
+      });
+    }
+    const interiorButtressMesh = new THREE.InstancedMesh(
+      buttressGeometry,
+      trim,
+      interiorButtressTransforms.length,
+    );
+    interiorButtressMesh.name = 'InteriorEngagedButtresses';
+    this.setInstances(interiorButtressMesh, interiorButtressTransforms);
+
+    // --- Tattered burgundy cloth banners on courtyard pillars and fog gate ---
+    const bannerGeometry = this.createBannerGeometry();
+    const bannerRodGeometry = this.createBannerRodGeometry();
+    const bannerTransforms: TransformSpec[] = [];
+    const rodTransforms: TransformSpec[] = [];
+    const addBanner = (x: number, y: number, z: number, ry: number): void => {
+      bannerTransforms.push({ x, y, z, sx: 1, sy: 1, sz: 1, ry });
+      rodTransforms.push({ x, y, z, sx: 1, sy: 1, sz: 1, ry });
+    };
+    const courtyardPillarZ = [-35.5, -52.5];
+    for (let i = 0; i < courtyardPillarZ.length; i++) {
+      const z = courtyardPillarZ[i];
+      if (z === undefined) continue;
+      addBanner(-5.35, 4.15, z, Math.PI / 2);
+      addBanner(5.35, 4.15, z, Math.PI / 2);
+    }
+    addBanner(-3.75, 4.85, -87.25, 0);
+    addBanner(3.75, 4.85, -87.25, 0);
+    const bannerMesh = new THREE.InstancedMesh(
+      bannerGeometry,
+      this.materials.cloakBurgundy,
+      bannerTransforms.length,
+    );
+    bannerMesh.name = 'TatteredBanners';
+    this.setInstances(bannerMesh, bannerTransforms);
+    const rodMesh = new THREE.InstancedMesh(
+      bannerRodGeometry,
+      this.materials.darkSteel,
+      rodTransforms.length,
+    );
+    rodMesh.name = 'BannerRods';
+    this.setInstances(rodMesh, rodTransforms);
+
+    // --- Twin gothic fog-gate gatehouse towers with slate spires ---
+    const slateMaterial = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0x39414d,
+        metalness: 0.12,
+        roughness: 0.74,
+        envMapIntensity: 0.4,
+      }),
+    );
+    const recessMaterial = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0x0b0f15,
+        metalness: 0,
+        roughness: 0.96,
+      }),
+    );
+    const towerFoundationGeometry = this.trackGeometry(
+      createTaperedBoxGeometry(3.5, 3.7, 2.75, 2.95, 18.2),
+    );
+    const towerPlinthGeometry = this.trackGeometry(
+      createTiledBoxGeometry(3.0, 1.0, 3.2),
+    );
+    const towerBodyGeometry = this.trackGeometry(
+      createTiledBoxGeometry(2.5, 8.8, 2.7),
+    );
+    const towerBandGeometry = this.trackGeometry(
+      createTiledBoxGeometry(2.92, 0.55, 3.12),
+    );
+    const towerUpperGeometry = this.trackGeometry(
+      createTiledBoxGeometry(2.15, 2.55, 2.35),
+    );
+    const towerCorniceGeometry = this.trackGeometry(
+      createTiledBoxGeometry(2.55, 0.3, 2.75),
+    );
+    const towerWingGeometry = this.trackGeometry(
+      createTiledBoxGeometry(1.0, 5.4, 1.9),
+    );
+    const spireGeometry = this.trackGeometry(
+      new THREE.ConeGeometry(1, 1, 4),
+    );
+    spireGeometry.rotateY(Math.PI / 4);
+    spireGeometry.translate(0, 0.5, 0);
+    const finialGeometry = this.trackGeometry(
+      new THREE.ConeGeometry(0.12, 0.68, 5),
+    );
+    finialGeometry.translate(0, 0.34, 0);
+
+    const towerX = [-5.6, 5.6];
+    const towerZ = -88.4;
+    const towerFoundationTransforms: TransformSpec[] = [];
+    const towerPlinthTransforms: TransformSpec[] = [];
+    const towerBodyTransforms: TransformSpec[] = [];
+    const towerBandTransforms: TransformSpec[] = [];
+    const towerUpperTransforms: TransformSpec[] = [];
+    const towerCorniceTransforms: TransformSpec[] = [];
+    const towerWingTransforms: TransformSpec[] = [];
+    const spireTransforms: TransformSpec[] = [];
+    const finialTransforms: TransformSpec[] = [];
+    const gateCrenelTransforms: TransformSpec[] = [];
+    const lancetFrameTransforms: TransformSpec[] = [];
+    const lancetRecessTransforms: TransformSpec[] = [];
+
+    for (let t = 0; t < towerX.length; t++) {
+      const tx = towerX[t];
+      if (tx === undefined) continue;
+      towerFoundationTransforms.push({
+        x: tx,
+        y: -9.1,
+        z: towerZ,
+        sx: 1,
+        sy: 1,
+        sz: 1,
+      });
+      towerPlinthTransforms.push({
+        x: tx,
+        y: 0.5,
+        z: towerZ,
+        sx: 1,
+        sy: 1,
+        sz: 1,
+      });
+      towerBodyTransforms.push({
+        x: tx,
+        y: 5.4,
+        z: towerZ,
+        sx: 1,
+        sy: 1,
+        sz: 1,
+      });
+      towerBandTransforms.push({
+        x: tx,
+        y: 10.05,
+        z: towerZ,
+        sx: 1,
+        sy: 1,
+        sz: 1,
+      });
+      towerUpperTransforms.push({
+        x: tx,
+        y: 11.6,
+        z: towerZ,
+        sx: 1,
+        sy: 1,
+        sz: 1,
+      });
+      towerCorniceTransforms.push({
+        x: tx,
+        y: 13.025,
+        z: towerZ,
+        sx: 1,
+        sy: 1,
+        sz: 1,
+      });
+      towerWingTransforms.push({
+        x: tx > 0 ? 4.05 : -4.05,
+        y: 2.7,
+        z: towerZ - 0.05,
+        sx: 1,
+        sy: 1,
+        sz: 1,
+      });
+      spireTransforms.push({
+        x: tx,
+        y: 13.1,
+        z: towerZ,
+        sx: 1.92,
+        sy: 4.9,
+        sz: 1.92,
+      });
+      finialTransforms.push({
+        x: tx,
+        y: 17.92,
+        z: towerZ,
+        sx: 1,
+        sy: 1,
+        sz: 1,
+      });
+
+      const frontZ = towerZ + 1.35;
+      for (let level = 0; level < 2; level++) {
+        const ly = level === 0 ? 3.2 : 6.85;
+        lancetFrameTransforms.push({
+          x: tx,
+          y: ly,
+          z: frontZ + 0.04,
+          sx: 1.12,
+          sy: 1.13,
+          sz: 1,
+        });
+        lancetRecessTransforms.push({
+          x: tx,
+          y: ly + 0.06,
+          z: frontZ + 0.07,
+          sx: 0.94,
+          sy: 0.96,
+          sz: 1,
+        });
+      }
+      const innerDir = tx > 0 ? -1 : 1;
+      const innerFaceX = tx + innerDir * 1.25;
+      const innerRy = innerDir * (Math.PI / 2);
+      lancetFrameTransforms.push({
+        x: innerFaceX + innerDir * 0.04,
+        y: 3.75,
+        z: towerZ,
+        sx: 1.1,
+        sy: 1.1,
+        sz: 1,
+        ry: innerRy,
+      });
+      lancetRecessTransforms.push({
+        x: innerFaceX + innerDir * 0.07,
+        y: 3.81,
+        z: towerZ,
+        sx: 0.93,
+        sy: 0.94,
+        sz: 1,
+        ry: innerRy,
+      });
+
+      const localX = [-0.82, -0.27, 0.28, 0.83];
+      for (let i = 0; i < localX.length; i++) {
+        const ox = localX[i];
+        if (ox === undefined) continue;
+        for (let side = -1; side <= 1; side += 2) {
+          gateCrenelTransforms.push({
+            x: tx + ox,
+            y: 13.17,
+            z: towerZ + side * 1.08,
+            sx: 1,
+            sy: 0.72,
+            sz: 1,
+          });
+        }
+      }
+      const localZ = [-0.64, 0, 0.64];
+      for (let i = 0; i < localZ.length; i++) {
+        const oz = localZ[i];
+        if (oz === undefined) continue;
+        for (let side = -1; side <= 1; side += 2) {
+          gateCrenelTransforms.push({
+            x: tx + side * 0.94,
+            y: 13.17,
+            z: towerZ + oz,
+            sx: 1,
+            sy: 0.72,
+            sz: 1,
+          });
+        }
+      }
+    }
+
+    const towerFoundationMesh = new THREE.InstancedMesh(
+      towerFoundationGeometry,
+      stone,
+      towerFoundationTransforms.length,
+    );
+    towerFoundationMesh.name = 'GatehouseTowerFoundations';
+    this.setInstances(towerFoundationMesh, towerFoundationTransforms);
+    const towerPlinthMesh = new THREE.InstancedMesh(
+      towerPlinthGeometry,
+      stone,
+      towerPlinthTransforms.length,
+    );
+    towerPlinthMesh.name = 'GatehouseTowerPlinths';
+    this.setInstances(towerPlinthMesh, towerPlinthTransforms);
+    const towerBodyMesh = new THREE.InstancedMesh(
+      towerBodyGeometry,
+      stone,
+      towerBodyTransforms.length,
+    );
+    towerBodyMesh.name = 'GatehouseTowerBodies';
+    this.setInstances(towerBodyMesh, towerBodyTransforms);
+    const towerBandMesh = new THREE.InstancedMesh(
+      towerBandGeometry,
+      trim,
+      towerBandTransforms.length,
+    );
+    towerBandMesh.name = 'GatehouseTowerBands';
+    this.setInstances(towerBandMesh, towerBandTransforms);
+    const towerUpperMesh = new THREE.InstancedMesh(
+      towerUpperGeometry,
+      stone,
+      towerUpperTransforms.length,
+    );
+    towerUpperMesh.name = 'GatehouseTowerBelfries';
+    this.setInstances(towerUpperMesh, towerUpperTransforms);
+    const towerCorniceMesh = new THREE.InstancedMesh(
+      towerCorniceGeometry,
+      trim,
+      towerCorniceTransforms.length,
+    );
+    towerCorniceMesh.name = 'GatehouseTowerCornices';
+    this.setInstances(towerCorniceMesh, towerCorniceTransforms);
+    const towerWingMesh = new THREE.InstancedMesh(
+      towerWingGeometry,
+      stone,
+      towerWingTransforms.length,
+    );
+    towerWingMesh.name = 'GatehouseWings';
+    this.setInstances(towerWingMesh, towerWingTransforms);
+    const slateSpireMesh = new THREE.InstancedMesh(
+      spireGeometry,
+      slateMaterial,
+      spireTransforms.length,
+    );
+    slateSpireMesh.name = 'GatehouseSlateSpires';
+    this.setInstances(slateSpireMesh, spireTransforms);
+    const finialMesh = new THREE.InstancedMesh(
+      finialGeometry,
+      this.materials.darkSteel,
+      finialTransforms.length,
+    );
+    finialMesh.name = 'GatehouseSpireFinials';
+    this.setInstances(finialMesh, finialTransforms);
+
+    const gateCrenelGeometry = this.trackGeometry(
+      new THREE.CylinderGeometry(0.22, 0.3, 0.72, 4, 1),
+    );
+    gateCrenelGeometry.rotateY(Math.PI / 4);
+    gateCrenelGeometry.translate(0, 0.36, 0);
+    const gateCrenelMesh = new THREE.InstancedMesh(
+      gateCrenelGeometry,
+      stone,
+      gateCrenelTransforms.length,
+    );
+    gateCrenelMesh.name = 'GatehouseCrenellations';
+    this.setInstances(gateCrenelMesh, gateCrenelTransforms);
+
+    const lancetGeometry = this.createLancetArchGeometry();
+    const lancetFrameMesh = new THREE.InstancedMesh(
+      lancetGeometry,
+      trim,
+      lancetFrameTransforms.length,
+    );
+    lancetFrameMesh.name = 'GatehouseLancetFrames';
+    this.setInstances(lancetFrameMesh, lancetFrameTransforms);
+    const lancetRecessMesh = new THREE.InstancedMesh(
+      lancetGeometry,
+      recessMaterial,
+      lancetRecessTransforms.length,
+    );
+    lancetRecessMesh.name = 'GatehouseLancetRecesses';
+    this.setInstances(lancetRecessMesh, lancetRecessTransforms);
+  }
+
+  private buildBackdrop(): void {
+    const valleyGeometry = this.trackGeometry(
+      new THREE.PlaneGeometry(380, 380, 44, 44),
+    );
+    valleyGeometry.rotateX(-Math.PI / 2);
+    const valleyPos = valleyGeometry.getAttribute(
+      'position',
+    ) as THREE.BufferAttribute;
+    for (let i = 0; i < valleyPos.count; i++) {
+      const x = valleyPos.getX(i);
+      const z = valleyPos.getZ(i);
+      valleyPos.setY(
+        i,
+        0.22 * Math.sin(x * 0.085) +
+          0.18 * Math.cos(z * 0.065) +
+          0.1 * Math.sin((x + z) * 0.14),
+      );
+    }
+    valleyPos.needsUpdate = true;
+    valleyGeometry.computeVertexNormals();
+    const valleyMaterial = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0x444e5c,
+        metalness: 0,
+        roughness: 1,
+      }),
+    );
+    const valley = this.addMesh(
+      this.group,
+      valleyGeometry,
+      valleyMaterial,
+      0,
+      VALLEY_Y,
+      -78,
+      1,
+      1,
+      1,
+      false,
+      false,
+    );
+    valley.name = 'MistValleyFloor';
+
+    // --- Vertex-colored jagged mountain ridges surrounding the whole route ---
+    const xMin = -152;
+    const xMax = 152;
+    const zMin = -238;
+    const zMax = 32;
+    const nx = 92;
+    const nz = 84;
+    const cols = nx + 1;
+    const rows = nz + 1;
+    const positions = new Float32Array(cols * rows * 3);
+    const colors = new Float32Array(cols * rows * 3);
+    const indices: number[] = [];
+    const darkSlate = new THREE.Color(0x29313c);
+    const midSlate = new THREE.Color(0x44505f);
+    const highSlate = new THREE.Color(0x768494);
+    const paleSlate = new THREE.Color(0xa4b0bf);
+    const scratchColor = new THREE.Color();
+    let p = 0;
+    let c = 0;
+    for (let row = 0; row < rows; row++) {
+      const z = zMin + ((zMax - zMin) * row) / nz;
+      for (let col = 0; col < cols; col++) {
+        const x = xMin + ((xMax - xMin) * col) / nx;
+        const mh = mountainHeightAt(x, z);
+        positions[p++] = x;
+        positions[p++] = terrainVisualHeightAt(x, z);
+        positions[p++] = z;
+        const variation =
+          (valueNoise2D(x * 0.21, z * 0.19, 21.3) - 0.5) * 0.14;
+        const hNorm = Math.min(
+          1,
+          Math.max(0, mh / 38 + variation),
+        );
+        if (hNorm < 0.48) {
+          scratchColor.copy(darkSlate).lerp(midSlate, hNorm / 0.48);
+        } else if (hNorm < 0.8) {
+          scratchColor
+            .copy(midSlate)
+            .lerp(highSlate, (hNorm - 0.48) / 0.32);
+        } else {
+          scratchColor
+            .copy(highSlate)
+            .lerp(paleSlate, (hNorm - 0.8) / 0.2);
+        }
+        colors[c++] = scratchColor.r;
+        colors[c++] = scratchColor.g;
+        colors[c++] = scratchColor.b;
+      }
+    }
+    for (let row = 0; row < nz; row++) {
+      for (let col = 0; col < nx; col++) {
+        const a = row * cols + col;
+        const b = a + 1;
+        const d = a + cols;
+        const e = d + 1;
+        indices.push(a, d, b, b, d, e);
+      }
+    }
+    const mountainGeometry = this.trackGeometry(new THREE.BufferGeometry());
+    mountainGeometry.setAttribute(
+      'position',
+      new THREE.BufferAttribute(positions, 3),
+    );
+    mountainGeometry.setAttribute(
+      'color',
+      new THREE.BufferAttribute(colors, 3),
+    );
+    mountainGeometry.setIndex(indices);
+    mountainGeometry.computeVertexNormals();
+    const mountainMaterial = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        metalness: 0,
+        roughness: 0.96,
+        flatShading: true,
+      }),
+    );
+    const mountain = new THREE.Mesh(mountainGeometry, mountainMaterial);
+    mountain.name = 'MountainRidges';
+    mountain.castShadow = false;
+    mountain.receiveShadow = false;
+    this.group.add(mountain);
+
+    // --- Distant pine forest across the valley and lower slopes (one draw call) ---
+    const pineGeometry = this.createPineGeometry();
+    const pineMaterial = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0x1f2a2c,
+        metalness: 0,
+        roughness: 0.94,
+      }),
+    );
+    const pineTransforms: TransformSpec[] = [];
+    const pineRand = mulberry32(0x71e5);
+    let valleyPines = 0;
+    let pineAttempts = 0;
+    while (valleyPines < 70 && pineAttempts < 600) {
+      pineAttempts++;
+      const side = pineRand() < 0.5 ? -1 : 1;
+      const x = side * (13 + pineRand() * 20);
+      const z = 24 - pineRand() * 172;
+      const dx = x;
+      const dz = z - ARENA_CENTER_Z;
+      if (dx * dx + dz * dz < 20.5 * 20.5) continue;
+      const scale = 0.8 + pineRand() * 0.75;
+      pineTransforms.push({
+        x,
+        y: VALLEY_Y - 0.2,
+        z,
+        sx: scale,
+        sy: scale * (0.9 + pineRand() * 0.45),
+        sz: scale,
+        ry: pineRand() * TAU,
+      });
+      valleyPines++;
+    }
+    let slopePines = 0;
+    let slopeAttempts = 0;
+    while (slopePines < 150 && slopeAttempts < 4500) {
+      slopeAttempts++;
+      const side = pineRand() < 0.5 ? -1 : 1;
+      const x = side * (38 + pineRand() * 74);
+      const z = 28 - pineRand() * 240;
+      const mh = mountainHeightAt(x, z);
+      if (mh < 0.8 || mh > 21) continue;
+      const scale = 0.85 + pineRand() * 0.95;
+      pineTransforms.push({
+        x,
+        y: terrainVisualHeightAt(x, z) - 0.15,
+        z,
+        sx: scale,
+        sy: scale * (0.9 + pineRand() * 0.5),
+        sz: scale,
+        ry: pineRand() * TAU,
+      });
+      slopePines++;
+    }
+    const pineMesh = new THREE.InstancedMesh(
+      pineGeometry,
+      pineMaterial,
+      pineTransforms.length,
+    );
+    pineMesh.name = 'DistantPineForest';
+    this.setInstances(pineMesh, pineTransforms);
+    pineMesh.castShadow = false;
+    pineMesh.receiveShadow = false;
+
+    // --- Distant ruined gothic citadel silhouettes flanking the eclipse ---
+    const citadelStone = this.materials.ancientStone.clone();
+    citadelStone.color.setHex(0x667181);
+    citadelStone.name = 'DistantCitadelStone';
+    this.trackMaterial(citadelStone);
+    const citadelSlate = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0x2f3743,
+        metalness: 0.12,
+        roughness: 0.82,
+      }),
+    );
+    const citadelTowerGeometry = this.trackGeometry(
+      createTiledBoxGeometry(3.2, 14, 3.2),
+    );
+    citadelTowerGeometry.translate(0, 7, 0);
+    const citadelNaveGeometry = this.trackGeometry(
+      createTiledBoxGeometry(6, 8, 18),
+    );
+    citadelNaveGeometry.translate(0, 4, 0);
+    const citadelSpireGeometry = this.trackGeometry(
+      new THREE.ConeGeometry(1, 1, 4),
+    );
+    citadelSpireGeometry.rotateY(Math.PI / 4);
+    citadelSpireGeometry.translate(0, 0.5, 0);
+
+    const citadelTowerTransforms: TransformSpec[] = [];
+    const citadelNaveTransforms: TransformSpec[] = [];
+    const citadelSpireTransforms: TransformSpec[] = [];
+    const citadelSides = [-1, 1];
+    for (let s = 0; s < citadelSides.length; s++) {
+      const side = citadelSides[s];
+      if (side === undefined) continue;
+      const centerX = side * 52;
+      const centerZ = -183;
+      const baseY = terrainVisualHeightAt(centerX, centerZ) - 4.0;
+      citadelNaveTransforms.push({
+        x: side * 51,
+        y: baseY,
+        z: -184,
+        sx: 1,
+        sy: 1.05,
+        sz: 1,
+      });
+      // Central crossing tower.
+      const crossingHeight = 14 * 1.55;
+      citadelTowerTransforms.push({
+        x: side * 51,
+        y: baseY,
+        z: -183,
+        sx: 1.02,
+        sy: 1.55,
+        sz: 1.02,
+      });
+      citadelSpireTransforms.push({
+        x: side * 51,
+        y: baseY + crossingHeight,
+        z: -183,
+        sx: 1.75,
+        sy: 7.6,
+        sz: 1.75,
+      });
+      // Twin facade towers with tall pitched spires.
+      const facadeTowers: readonly (readonly [number, number])[] = [
+        [45.5, 1.32],
+        [56.5, 1.14],
+      ];
+      for (let f = 0; f < facadeTowers.length; f++) {
+        const spec = facadeTowers[f];
+        if (!spec) continue;
+        const fx = side * spec[0];
+        const sy = spec[1];
+        citadelTowerTransforms.push({
+          x: fx,
+          y: baseY,
+          z: -175,
+          sx: 0.86,
+          sy,
+          sz: 0.86,
+        });
+        citadelSpireTransforms.push({
+          x: fx,
+          y: baseY + 14 * sy,
+          z: -175,
+          sx: 1.4,
+          sy: 7.4 + f * 1.2,
+          sz: 1.4,
+        });
+      }
+      // Rear apse tower.
+      citadelTowerTransforms.push({
+        x: side * 51.5,
+        y: baseY,
+        z: -192,
+        sx: 0.88,
+        sy: 1.02,
+        sz: 0.88,
+      });
+      citadelSpireTransforms.push({
+        x: side * 51.5,
+        y: baseY + 14 * 1.02,
+        z: -192,
+        sx: 1.18,
+        sy: 5.4,
+        sz: 1.18,
+      });
+      // Side chapel towers; one is left roofless as a ruin.
+      citadelTowerTransforms.push({
+        x: side * 40.5,
+        y: baseY,
+        z: -186,
+        sx: 0.72,
+        sy: 0.78,
+        sz: 0.72,
+      });
+      citadelSpireTransforms.push({
+        x: side * 40.5,
+        y: baseY + 14 * 0.78,
+        z: -186,
+        sx: 1.0,
+        sy: 4.1,
+        sz: 1.0,
+      });
+      citadelTowerTransforms.push({
+        x: side * 62,
+        y: baseY,
+        z: -187,
+        sx: 0.68,
+        sy: 0.7,
+        sz: 0.68,
+      });
+      // Nave roof pinnacles.
+      const pinnacleX = [side * 51 - 2.5, side * 51 + 2.5];
+      const pinnacleZ = [-177, -190.5];
+      for (let px = 0; px < pinnacleX.length; px++) {
+        for (let pz = 0; pz < pinnacleZ.length; pz++) {
+          const x = pinnacleX[px];
+          const z = pinnacleZ[pz];
+          if (x === undefined || z === undefined) continue;
+          citadelSpireTransforms.push({
+            x,
+            y: baseY + 8 * 1.05 - 0.2,
+            z,
+            sx: 0.42,
+            sy: 3.6 + ((px + pz) % 2) * 0.8,
+            sz: 0.42,
+          });
+        }
+      }
+    }
+    const citadelTowerMesh = new THREE.InstancedMesh(
+      citadelTowerGeometry,
+      citadelStone,
+      citadelTowerTransforms.length,
+    );
+    citadelTowerMesh.name = 'DistantCitadelTowers';
+    this.setInstances(citadelTowerMesh, citadelTowerTransforms);
+    citadelTowerMesh.castShadow = false;
+    citadelTowerMesh.receiveShadow = false;
+    const citadelNaveMesh = new THREE.InstancedMesh(
+      citadelNaveGeometry,
+      citadelStone,
+      citadelNaveTransforms.length,
+    );
+    citadelNaveMesh.name = 'DistantCitadelNaves';
+    this.setInstances(citadelNaveMesh, citadelNaveTransforms);
+    citadelNaveMesh.castShadow = false;
+    citadelNaveMesh.receiveShadow = false;
+    const citadelSpireMesh = new THREE.InstancedMesh(
+      citadelSpireGeometry,
+      citadelSlate,
+      citadelSpireTransforms.length,
+    );
+    citadelSpireMesh.name = 'DistantCitadelSpires';
+    this.setInstances(citadelSpireMesh, citadelSpireTransforms);
+    citadelSpireMesh.castShadow = false;
+    citadelSpireMesh.receiveShadow = false;
   }
 
   private addFlameTongue(
@@ -1225,9 +2842,17 @@ export class RoadToBossLevel {
     const bowlGeometry = this.trackGeometry(
       new THREE.CylinderGeometry(0.48, 0.25, 0.34, 10),
     );
+    const rimGeometry = this.trackGeometry(
+      new THREE.TorusGeometry(0.47, 0.045, 6, 12),
+    );
+    rimGeometry.rotateX(Math.PI / 2);
     const brazierPositions: readonly (readonly [number, number, number])[] = [
       [-7.5, 0, -44],
       [3.6, 0, -72],
+      [-3.8, 0, -86.2],
+      [3.8, 0, -86.2],
+      [-5.2, 0, -94.5],
+      [5.2, 0, -94.5],
     ];
     for (let i = 0; i < brazierPositions.length; i++) {
       const spec = brazierPositions[i];
@@ -1266,6 +2891,17 @@ export class RoadToBossLevel {
         this.materials.darkSteel,
         0,
         1.24,
+        0,
+        1,
+        1,
+        1,
+      );
+      this.addMesh(
+        brazier,
+        rimGeometry,
+        this.materials.darkSteel,
+        0,
+        1.42,
         0,
         1,
         1,
