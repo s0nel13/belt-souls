@@ -1,5 +1,11 @@
 import * as THREE from 'three';
 import type { DebugSnapshot } from '../core/types';
+import {
+  DEV_CHEATS_ENABLED,
+  DevCheatsPanel,
+  type DevCheatCallbacks,
+  type DevCheatState,
+} from './devCheats';
 
 export interface DebugHitboxDescriptor {
   readonly id: string;
@@ -95,6 +101,7 @@ export class DebugOverlay {
   private readonly lineHeal: HTMLDivElement;
   private readonly bloomButton: HTMLButtonElement;
   private readonly onToggleBloom: (() => void) | undefined;
+  private readonly devPanel: DevCheatsPanel | null;
   private readonly abort = new AbortController();
 
   private readonly cylinderSlots: readonly CylinderSlot[];
@@ -106,7 +113,11 @@ export class DebugOverlay {
   private renderedHealState: 'none' | 'triggered' | 'skipped' = 'none';
   private lastBloomText = '';
 
-  constructor(root: HTMLElement, onToggleBloom?: () => void) {
+  constructor(
+    root: HTMLElement,
+    onToggleBloom?: () => void,
+    devCallbacks?: DevCheatCallbacks,
+  ) {
     this.onToggleBloom = onToggleBloom;
 
     this.container = document.createElement('div');
@@ -154,6 +165,10 @@ export class DebugOverlay {
       this.lineHeal,
       this.bloomButton,
     );
+    this.devPanel =
+      DEV_CHEATS_ENABLED && devCallbacks
+        ? new DevCheatsPanel(this.panel, devCallbacks)
+        : null;
     this.container.append(this.panel);
     root.appendChild(this.container);
 
@@ -250,7 +265,17 @@ export class DebugOverlay {
     this.updateHitboxes(hitboxes);
   }
 
+  syncDevCheats(state: Readonly<DevCheatState>): void {
+    this.devPanel?.syncState(state);
+  }
+
+  handleDevKeyDown(event: KeyboardEvent): boolean {
+    if (!this.enabled || !this.devPanel) return false;
+    return this.devPanel.handleKeyDown(event);
+  }
+
   dispose(): void {
+    this.devPanel?.dispose();
     this.abort.abort();
     for (const slot of this.cylinderSlots) {
       slot.geometry.dispose();
