@@ -824,26 +824,7 @@ export class Player {
     this.hammerGroup.position.set(0.02, 0.09, 0.02);
     this.hammerGroup.rotation.set(0, 0, -Math.PI * 0.5);
     this.fitGltfSocketScale(socket);
-
-    // Counter-scaled socket on the upper spine carries the procedural
-    // 4-segment burgundy cloak out of the hidden procedural body.
-    const spineBone = rig.findBone(['mixamorig:Spine2', 'Spine2']);
-    const cloakSocket = new THREE.Group();
-    cloakSocket.name = 'GltfCloakSocket';
-    if (spineBone) {
-      spineBone.add(cloakSocket);
-    } else {
-      rig.root.add(cloakSocket);
-    }
-    this.fitGltfSocketScale(cloakSocket);
-    this.cloakRoot.removeFromParent();
-    cloakSocket.add(this.cloakRoot);
-    // Cloak cylinder arc sits at -radius (~ -0.24 m) from cloakRoot center, so
-    // placing cloakRoot slightly forward inside the torso seats the fabric flush
-    // against the knight's back armor plate with zero floating gap.
-    this.cloakRoot.position.set(0, spineBone ? 0.17 : 1.38, spineBone ? 0.07 : -0.02);
-    this.cloakRoot.rotation.set(0, 0, 0);
-    this.cloakRoot.scale.set(0.86, 0.96, 0.72);
+    this.cloakRoot.visible = false;
 
     this.gltfAction = null;
     this.gltfActionKey = '';
@@ -1524,8 +1505,9 @@ export class Player {
     );
     footR.rotation.x = HALF_PI;
 
-    // 4-segment hinged cloak.
+    // Cloak hidden by user preference (kept attached to torsoPivot for clean disposal).
     this.cloakRoot.name = 'cloakRoot';
+    this.cloakRoot.visible = false;
     this.cloakRoot.position.set(0, 0.45, -0.17);
     this.torsoPivot.add(this.cloakRoot);
     let cloakParent: THREE.Object3D = this.cloakRoot;
@@ -1908,7 +1890,6 @@ export class Player {
     if (this.gltfRig) {
       this.animTime += step;
       this.updateGltfAnimation(step);
-      this.updateCloak(step, this.state, speed, this.state === 'ROLL' ? 1 : 0);
       return;
     }
 

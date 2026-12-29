@@ -121,7 +121,6 @@ export class EnemyMeshRig {
   private readonly kneeR = new THREE.Group();
   private readonly weaponGroup = new THREE.Group();
   private readonly offhandGroup = new THREE.Group();
-  private readonly capePivots: THREE.Group[] = [];
 
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly ownedMaterials: THREE.Material[] = [];
@@ -137,7 +136,6 @@ export class EnemyMeshRig {
   private readonly gltfPropMaterials: THREE.Material[] = [];
   private readonly gltfExtraMaterials: THREE.Material[] = [];
   private readonly gltfExtraGeometries: THREE.BufferGeometry[] = [];
-  private readonly gltfCapePivots: THREE.Group[] = [];
   private readonly scratchScale = new THREE.Vector3();
   private readonly materials: MaterialLibrary;
 
@@ -188,7 +186,6 @@ export class EnemyMeshRig {
     this.buildBody(materials);
     this.buildHead(materials);
     this.buildLimbs(materials);
-    this.buildCloak(materials);
     this.buildWeapon(materials);
   }
 
@@ -301,54 +298,25 @@ export class EnemyMeshRig {
   }
 
   private attachGltfArchetypeDetails(rig: RiggedCharacterInstance): void {
-    if (this.isFast) {
-      const spineSocket = this.createGltfDecorSocket(rig, ['mixamorig:Spine2', 'Spine2']);
-      if (spineSocket) {
-        this.buildGltfCape(
-          spineSocket,
-          this.materials.cloakCharcoal,
-          this.materials.cloakCharcoal,
-          3,
-          0.22,
-          0.26,
-          0.26,
-        );
-      }
-      return;
-    }
+    if (!this.isElite) return;
 
-    if (this.isElite) {
-      const headSocket = this.createGltfDecorSocket(rig, ['mixamorig:Head', 'Head']);
-      if (headSocket) {
-        for (let side = -1; side <= 1; side += 2) {
-          const eye = new THREE.Mesh(
-            new THREE.SphereGeometry(0.018, 8, 6),
-            this.materials.eyeGlow,
-          );
-          eye.name = `gltfEliteEye${side}`;
-          eye.position.set(side * 0.036, 0.05, 0.11);
-          eye.scale.set(1.5, 0.55, 0.42);
-          eye.castShadow = false;
-          eye.receiveShadow = false;
-          eye.frustumCulled = false;
-          headSocket.add(eye);
-          this.gltfExtraGeometries.push(eye.geometry);
-          this.gltfFlashTargets.push({ mesh: eye, original: eye.material });
-          if (this.flashActive) eye.material = this.flashMaterial;
-        }
-      }
-      const spineSocket = this.createGltfDecorSocket(rig, ['mixamorig:Spine2', 'Spine2']);
-      if (spineSocket) {
-        this.buildGltfCape(
-          spineSocket,
-          this.materials.cloakBurgundy,
-          this.materials.cloakCharcoal,
-          4,
-          0.28,
-          0.32,
-          0.29,
-        );
-      }
+    const headSocket = this.createGltfDecorSocket(rig, ['mixamorig:Head', 'Head']);
+    if (!headSocket) return;
+    for (let side = -1; side <= 1; side += 2) {
+      const eye = new THREE.Mesh(
+        new THREE.SphereGeometry(0.018, 8, 6),
+        this.materials.eyeGlow,
+      );
+      eye.name = `gltfEliteEye${side}`;
+      eye.position.set(side * 0.036, 0.05, 0.11);
+      eye.scale.set(1.5, 0.55, 0.42);
+      eye.castShadow = false;
+      eye.receiveShadow = false;
+      eye.frustumCulled = false;
+      headSocket.add(eye);
+      this.gltfExtraGeometries.push(eye.geometry);
+      this.gltfFlashTargets.push({ mesh: eye, original: eye.material });
+      if (this.flashActive) eye.material = this.flashMaterial;
     }
   }
 
@@ -363,56 +331,6 @@ export class EnemyMeshRig {
     bone.add(socket);
     this.fitGltfSocketToWorldScale(socket);
     return socket;
-  }
-
-  private buildGltfCape(
-    socket: THREE.Group,
-    topMaterial: THREE.Material,
-    bottomMaterial: THREE.Material,
-    segments: number,
-    baseTopRadius: number,
-    baseBottomRadius: number,
-    segmentHeight: number,
-  ): void {
-    const cloakRoot = new THREE.Group();
-    cloakRoot.name = 'gltfCapeRoot';
-    // Seat curved cylinder cape flush against the knight's back armor plate.
-    cloakRoot.position.set(0, 0.17, 0.06);
-    cloakRoot.scale.set(0.86, 0.96, 0.72);
-    socket.add(cloakRoot);
-    let parent: THREE.Object3D = cloakRoot;
-    const span = Math.PI * (this.isFast ? 0.8 : 0.9);
-    for (let i = 0; i < segments; i++) {
-      const pivot = new THREE.Group();
-      pivot.name = `gltfCapePivot${i}`;
-      if (i > 0) pivot.position.set(0, -segmentHeight + 0.02, -0.018);
-      parent.add(pivot);
-      const topR = baseTopRadius + i * 0.02;
-      const bottomR = baseBottomRadius + i * 0.025;
-      const geometry = new THREE.CylinderGeometry(
-        topR,
-        bottomR,
-        segmentHeight,
-        10,
-        1,
-        true,
-        Math.PI - span * 0.5,
-        span,
-      );
-      const material = i === segments - 1 ? bottomMaterial : topMaterial;
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.name = `gltfCapeSegment${i}`;
-      mesh.position.set(0, -segmentHeight * 0.5, 0);
-      mesh.castShadow = true;
-      mesh.receiveShadow = false;
-      mesh.frustumCulled = false;
-      pivot.add(mesh);
-      this.gltfExtraGeometries.push(geometry);
-      this.gltfFlashTargets.push({ mesh, original: material });
-      if (this.flashActive) mesh.material = this.flashMaterial;
-      this.gltfCapePivots.push(pivot);
-      parent = pivot;
-    }
   }
 
   private setFlashActive(active: boolean): void {
@@ -740,26 +658,6 @@ export class EnemyMeshRig {
       this.eliteBladeMaterial.emissiveIntensity = this.bladeGlow;
     }
 
-    for (let i = 0; i < this.capePivots.length; i++) {
-      const pivot = this.capePivots[i];
-      if (!pivot) continue;
-      const sway =
-        Math.sin(this.animTime * 2.3 + i * 0.55) * 0.05 +
-        wp * 0.16 +
-        (state === 'ACTIVE' ? 0.12 : 0);
-      pivot.rotation.x = 0.05 + sway;
-    }
-
-    for (let i = 0; i < this.gltfCapePivots.length; i++) {
-      const pivot = this.gltfCapePivots[i];
-      if (!pivot) continue;
-      const sway =
-        Math.sin(this.animTime * 2.3 + i * 0.55) * 0.05 +
-        wp * 0.16 +
-        (state === 'ACTIVE' ? 0.12 : 0);
-      pivot.rotation.x = 0.05 + sway;
-    }
-
     this.fallPivot.rotation.x = fallRotX;
     this.fallPivot.position.y = fallY;
     this.bodyRoot.position.y = -0.92 + bodyBob;
@@ -816,7 +714,6 @@ export class EnemyMeshRig {
       if (geometry) geometry.dispose();
     }
     this.gltfExtraGeometries.length = 0;
-    this.gltfCapePivots.length = 0;
 
     // Restore procedural weapon/offhand transforms for fallback rendering.
     if (this.weaponGroup.parent !== this.handR) {
@@ -1555,71 +1452,6 @@ export class EnemyMeshRig {
       0.07,
     );
     footR2.rotation.x = HALF_PI;
-  }
-
-  private buildCloak(materials: MaterialLibrary): void {
-    if (this.isElite) {
-      const cloakRoot = new THREE.Group();
-      cloakRoot.name = 'eliteCapeRoot';
-      cloakRoot.position.set(0, 0.46, -0.18);
-      this.torsoPivot.add(cloakRoot);
-      let parent: THREE.Object3D = cloakRoot;
-      const span = Math.PI * 0.9;
-      const segments = 4;
-      for (let i = 0; i < segments; i++) {
-        const pivot = new THREE.Group();
-        pivot.name = `eliteCapePivot${i}`;
-        if (i > 0) pivot.position.set(0, -0.26, -0.018);
-        parent.add(pivot);
-        const topR = 0.27 + i * 0.025;
-        const bottomR = 0.31 + i * 0.034;
-        this.addMesh(
-          pivot,
-          new THREE.CylinderGeometry(topR, bottomR, 0.29, 10, 1, true, Math.PI - span * 0.5, span),
-          i === segments - 1 ? materials.cloakCharcoal : materials.cloakBurgundy,
-          `eliteCapeSegment${i}`,
-          0,
-          -0.145,
-          0,
-        );
-        this.capePivots.push(pivot);
-        parent = pivot;
-      }
-    } else if (this.hasShield) {
-      const tabard = this.addMesh(
-        this.torsoPivot,
-        new THREE.CylinderGeometry(0.3, 0.36, 0.46, 10, 1, true, Math.PI * 0.55, Math.PI * 0.9),
-        materials.cloakBurgundy,
-        'tabard',
-        0,
-        0.02,
-        -0.02,
-      );
-      tabard.rotation.y = 0;
-    } else if (this.isFast) {
-      const tail = this.addMesh(
-        this.torsoPivot,
-        new THREE.CylinderGeometry(0.24, 0.36, 0.5, 8, 1, true),
-        materials.cloakCharcoal,
-        'mantleTail',
-        0,
-        0.08,
-        -0.08,
-      );
-      tail.scale.set(1, 1, 0.72);
-      tail.rotation.x = 0.14;
-    } else {
-      // Guard: short charcoal shoulder wrap.
-      this.addMesh(
-        this.torsoPivot,
-        new THREE.CylinderGeometry(0.34, 0.39, 0.18, 10, 1, true),
-        materials.cloakCharcoal,
-        'shoulderWrap',
-        0,
-        0.47,
-        -0.01,
-      );
-    }
   }
 
   private buildWeapon(materials: MaterialLibrary): void {

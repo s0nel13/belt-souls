@@ -76,36 +76,40 @@ describe('InputBuffer', () => {
 describe('StaminaState', () => {
   it('consumes stamina and starts the 0.6s regeneration pause', () => {
     const state = createStaminaState();
+    expect(PLAYER_CONSTANTS.MAX_STAMINA).toBe(150);
     expect(state.current).toBe(PLAYER_CONSTANTS.MAX_STAMINA);
 
     expect(consumeStamina(state, 22)).toBe(true);
-    expect(state.current).toBeCloseTo(78, 6);
+    expect(state.current).toBeCloseTo(128, 6);
     expect(state.regenDelayTimer).toBeCloseTo(0.6, 6);
 
-    expect(consumeStamina(state, 100)).toBe(false);
-    expect(state.current).toBeCloseTo(78, 6);
+    expect(consumeStamina(state, 150)).toBe(false);
+    expect(state.current).toBeCloseTo(128, 6);
   });
 
   it('honors the 0.6s regen pause and then regenerates at 28/s', () => {
     const state = createStaminaState();
     expect(consumeStamina(state, 40)).toBe(true);
-    expect(state.current).toBeCloseTo(60, 6);
+    expect(state.current).toBeCloseTo(110, 6);
 
     tickStamina(state, 0.3, false, false);
-    expect(state.current).toBeCloseTo(60, 6);
+    expect(state.current).toBeCloseTo(110, 6);
     expect(state.regenDelayTimer).toBeCloseTo(0.3, 6);
 
     tickStamina(state, 0.3, false, false);
-    expect(state.current).toBeCloseTo(60, 6);
+    expect(state.current).toBeCloseTo(110, 6);
 
     tickStamina(state, 0.5, false, false);
-    expect(state.current).toBeCloseTo(60 + PLAYER_CONSTANTS.STAMINA_REGEN_PER_SEC * 0.5, 6);
+    expect(state.current).toBeCloseTo(110 + PLAYER_CONSTANTS.STAMINA_REGEN_PER_SEC * 0.5, 6);
   });
 
   it('drains 20/s while sprinting and clamps at zero', () => {
     const state = createStaminaState();
     tickStamina(state, 1.0, true, false);
-    expect(state.current).toBeCloseTo(100 - PLAYER_CONSTANTS.SPRINT_STAMINA_PER_SEC, 6);
+    expect(state.current).toBeCloseTo(
+      PLAYER_CONSTANTS.MAX_STAMINA - PLAYER_CONSTANTS.SPRINT_STAMINA_PER_SEC,
+      6,
+    );
     expect(state.regenDelayTimer).toBeCloseTo(0.6, 6);
 
     tickStamina(state, 10.0, true, false);
@@ -116,15 +120,15 @@ describe('StaminaState', () => {
     const state = createStaminaState();
     consumeStamina(state, 30);
     tickStamina(state, 0.2, false, true);
-    expect(state.current).toBeCloseTo(70, 6);
+    expect(state.current).toBeCloseTo(120, 6);
     expect(state.regenDelayTimer).toBeCloseTo(0.4, 6);
 
     tickStamina(state, 0.9, false, true);
-    expect(state.current).toBeCloseTo(70, 6);
+    expect(state.current).toBeCloseTo(120, 6);
     expect(state.regenDelayTimer).toBe(0);
 
     tickStamina(state, 0.5, false, false);
-    expect(state.current).toBeCloseTo(70 + 28 * 0.5, 6);
+    expect(state.current).toBeCloseTo(120 + 28 * 0.5, 6);
   });
 });
 

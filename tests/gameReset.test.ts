@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { BOSS_CONSTANTS, LEVEL_CONSTANTS } from '../src/core/constants';
+import { BOSS_CONSTANTS, LEVEL_CONSTANTS, PLAYER_CONSTANTS } from '../src/core/constants';
 import type { DamagePayload, Vec3 } from '../src/core/types';
 import { EventBus } from '../src/core/events';
 import type { MaterialLibrary } from '../src/graphics/materials';
@@ -188,10 +188,10 @@ describe('performWorldReset', () => {
 
     performWorldReset(realPlayerTarget, 'death');
 
-    expect(player.hp).toBe(100);
-    expect(player.maxHp).toBe(100);
-    expect(player.stamina.current).toBe(100);
-    expect(player.stamina.max).toBe(100);
+    expect(player.hp).toBe(PLAYER_CONSTANTS.MAX_HP);
+    expect(player.maxHp).toBe(PLAYER_CONSTANTS.MAX_HP);
+    expect(player.stamina.current).toBe(PLAYER_CONSTANTS.MAX_STAMINA);
+    expect(player.stamina.max).toBe(PLAYER_CONSTANTS.MAX_STAMINA);
     expect(player.estus.charges).toBe(3);
     expect(player.estus.maxCharges).toBe(3);
     expect(player.position).toEqual({
@@ -422,8 +422,8 @@ describe('reset cycle integration (RoadToBossLevel + BossAI + LocalAttackQueue)'
     }
 
     // Player restored at bonfire spawn.
-    expect(player.hp).toBe(100);
-    expect(player.stamina.current).toBe(100);
+    expect(player.hp).toBe(PLAYER_CONSTANTS.MAX_HP);
+    expect(player.stamina.current).toBe(PLAYER_CONSTANTS.MAX_STAMINA);
     expect(player.estus.charges).toBe(3);
     expect(player.position).toEqual({
       x: LEVEL_CONSTANTS.PLAYER_SPAWN_POS.x,

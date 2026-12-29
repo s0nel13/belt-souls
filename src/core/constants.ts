@@ -7,7 +7,7 @@ import type { Vec2, WeaponConfig, WeaponId } from './types';
 
 export const PLAYER_CONSTANTS = Object.freeze({
   MAX_HP: 100,
-  MAX_STAMINA: 100,
+  MAX_STAMINA: 150,
   STAMINA_REGEN_PER_SEC: 28,
   STAMINA_REGEN_DELAY_SEC: 0.6,
   WALK_SPEED: 4.6,
