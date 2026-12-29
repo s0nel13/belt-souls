@@ -100,13 +100,13 @@ void main() {
 
   // Luminous misty horizon haze.
   float horizonHaze = exp(-abs(up) * 9.0);
-  color += horizon * horizonHaze * (0.18 + 0.1 * eclipse);
+  color += horizon * horizonHaze * (0.16 + 0.08 * eclipse);
 
   // Blood-ash horizon flare in Phase 2.
   float bloodBand = exp(-abs(up) * 5.5);
-  color += vec3(0.75, 0.11, 0.06) * bloodBand * eclipse * 0.55;
+  color += vec3(0.45, 0.06, 0.035) * bloodBand * eclipse * 0.35;
 
-  // Drifting procedural fBM cloud layers over the twilight sky.
+  // Drifting procedural fBM cloud layers over the dark gothic sky.
   vec2 cloudCoord = dir.xz / (abs(dir.y) + 0.32);
   vec2 drift = vec2(uTime * 0.006, uTime * 0.0035);
   float c1 = fbmClouds(cloudCoord * 1.35 + drift);
@@ -115,36 +115,40 @@ void main() {
   float cloudFade = smoothstep(0.015, 0.22, dir.y) * (1.0 - smoothstep(0.75, 1.0, dir.y));
   cloudDensity *= cloudFade;
   float cloudLight = 0.35 + 0.65 * (1.0 - smoothstep(0.0, 0.45, dir.y));
-  vec3 cloudDark = mix(vec3(0.10, 0.13, 0.18), vec3(0.07, 0.02, 0.025), eclipse);
-  vec3 cloudLit = mix(vec3(0.52, 0.57, 0.64), vec3(0.36, 0.08, 0.065), eclipse);
+  vec3 cloudDark = mix(vec3(0.015, 0.021, 0.032), vec3(0.018, 0.006, 0.008), eclipse);
+  vec3 cloudLit = mix(vec3(0.075, 0.09, 0.115), vec3(0.13, 0.035, 0.03), eclipse);
   vec3 cloudColor = mix(cloudDark, cloudLit, cloudLight * (0.55 + 0.45 * (1.0 - cloudDensity)));
   color = mix(color, cloudColor, cloudDensity * mix(0.5, 0.62, eclipse));
 
   // Massive Dark Eclipse Sun elevated over -Z (boss arena).
   float moonDot = clamp(dot(dir, normalize(uMoonDir + vec3(0.000001))), -1.0, 1.0);
   float ang = acos(moonDot);
-  float ang2 = ang * ang;
 
-  // Pitch-black solar core with crisp edge.
-  float disc = 1.0 - smoothstep(${SUN_ANGULAR_RADIUS.toFixed(3)} - 0.009, ${SUN_ANGULAR_RADIUS.toFixed(3)} + 0.002, ang);
-  vec3 coreColor = mix(vec3(0.003, 0.004, 0.008), vec3(0.028, 0.004, 0.003), eclipse);
+  // Pitch-black solid solar disc with a crisp, razor-sharp limb.
+  float disc = 1.0 - smoothstep(${SUN_ANGULAR_RADIUS.toFixed(3)} - 0.0035, ${SUN_ANGULAR_RADIUS.toFixed(3)} + 0.0015, ang);
+  vec3 coreColor = mix(vec3(0.008, 0.009, 0.014), vec3(0.03, 0.006, 0.006), eclipse);
   color = mix(color, coreColor, disc);
 
-  // Crisp luminous corona ring + tight inner rim + wide atmospheric halo.
-  float ringD = (ang - ${SUN_ANGULAR_RADIUS.toFixed(3)} * 1.06) / 0.014;
-  float ring = exp(-ringD * ringD);
-  float tightD = (ang - ${SUN_ANGULAR_RADIUS.toFixed(3)}) / 0.0065;
-  float tight = exp(-tightD * tightD);
-  float halo = exp(-ang2 * 62.0) * 0.85 + exp(-ang2 * 9.0) * 0.14;
+  // Razor-sharp corona ring outside the black disc; masked so the core stays
+  // pitch black and never blows out into a white ball under bloom.
+  float coronaMask = smoothstep(${SUN_ANGULAR_RADIUS.toFixed(3)} - 0.0015, ${SUN_ANGULAR_RADIUS.toFixed(3)} + 0.004, ang);
+  float ringD = (ang - ${SUN_ANGULAR_RADIUS.toFixed(3)} * 1.014) / 0.0075;
+  float ring = exp(-ringD * ringD) * coronaMask;
+  float rimD = (ang - ${SUN_ANGULAR_RADIUS.toFixed(3)} * 1.045) / 0.02;
+  float rim = exp(-rimD * rimD) * coronaMask;
+  float outside = max(ang - ${SUN_ANGULAR_RADIUS.toFixed(3)}, 0.0);
+  float halo = exp(-outside * 16.0) * coronaMask * 0.09 + exp(-outside * 4.5) * coronaMask * 0.025;
   float flicker = 0.86 + 0.14 * sin(uTime * 5.2 + ang * 42.0);
-  vec3 coronaColor = mix(normalize(uMoonColor + vec3(0.000001)), vec3(1.0, 0.3, 0.09), eclipse);
+  vec3 ivoryAmber = mix(normalize(uMoonColor + vec3(0.000001)), vec3(1.0, 0.78, 0.5), 0.25);
+  vec3 coronaColor = mix(ivoryAmber, vec3(1.0, 0.24, 0.08), eclipse);
   float pulse = mix(1.0, flicker, eclipse);
-  color += coronaColor * (ring * 2.2 + tight * 3.1 + halo * 0.5) * pulse;
+  // Restrained peak (~1.15) so bloom adds a delicate eerie rim glow only.
+  color += coronaColor * (ring * 1.02 + rim * 0.18 + halo) * pulse;
 
   // Phase 2 flaring molten outer corona.
-  float flareD = (ang - ${SUN_ANGULAR_RADIUS.toFixed(3)} * 1.28) / 0.03;
-  float flare = exp(-flareD * flareD);
-  color += vec3(1.0, 0.24, 0.06) * flare * flicker * eclipse * 1.35;
+  float flareD = (ang - ${SUN_ANGULAR_RADIUS.toFixed(3)} * 1.24) / 0.028;
+  float flare = exp(-flareD * flareD) * coronaMask;
+  color += vec3(1.0, 0.22, 0.06) * flare * flicker * eclipse * 0.55;
 
   color = max(color, vec3(0.0));
 
@@ -187,12 +191,12 @@ export class SkyDome {
       uTime: { value: 0 },
       uApplyOutputEncode: { value: 0 },
       uExposure: { value: VISUAL_CONSTANTS.TONE_MAPPING_EXPOSURE },
-      uZenithP1: { value: new THREE.Color(0x2c3544) },
-      uMidP1: { value: new THREE.Color(0x4e5968) },
-      uHorizonP1: { value: new THREE.Color(0x8c96a4) },
-      uZenithP2: { value: new THREE.Color(0x14090c) },
-      uMidP2: { value: new THREE.Color(0x3d1416) },
-      uHorizonP2: { value: new THREE.Color(0x681e1a) },
+      uZenithP1: { value: new THREE.Color(0x0a0e16) },
+      uMidP1: { value: new THREE.Color(0x1b222e) },
+      uHorizonP1: { value: new THREE.Color(0x323b4a) },
+      uZenithP2: { value: new THREE.Color(0x0d0609) },
+      uMidP2: { value: new THREE.Color(0x2a0e11) },
+      uHorizonP2: { value: new THREE.Color(0x4a1412) },
       uMoonDir: { value: moonDir },
       uMoonColor: { value: new THREE.Color(0xfff1d6) },
     };
