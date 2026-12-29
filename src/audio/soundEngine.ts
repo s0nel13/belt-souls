@@ -1404,88 +1404,86 @@ export class SoundEngine {
     });
   }
 
-  /** Heavy wool cloak swoosh, armor clack and muted stone landing for dodge roll. */
+  /** Grounded leather/armor tumble and muted cobblestone landing for dodge roll. */
   playRoll(): void {
     this.withRunning((ctx, dry, reverb) => {
       const t = ctx.currentTime;
       const p = jitterFactor(0.06);
-      const out = createOutput(ctx, dry, reverb, 1, 0.36);
+      const out = createOutput(ctx, dry, reverb, 1, 0.28);
 
-      // Heavy wool cloak swoosh.
+      // Low body/air whoosh into the roll (warm filtered noise only, zero pitched tones).
       scheduleNoise(ctx, out, this.pinkNoise, t, {
         filterType: 'bandpass',
-        freqStart: 280 * p,
-        freqEnd: 950 * p,
-        q: 1.05,
-        attackSec: 0.085,
-        peak: 0.22,
+        freqStart: 190 * p,
+        freqEnd: 480 * p,
+        q: 0.9,
+        attackSec: 0.075,
+        peak: 0.16,
+        decaySec: 0.2,
+        offsetSec: Math.random() * 1.8,
+      });
+      scheduleNoise(ctx, out, this.brownNoise, t + 0.015, {
+        filterType: 'lowpass',
+        freqStart: 420 * p,
+        freqEnd: 130 * p,
+        q: 0.75,
+        attackSec: 0.09,
+        peak: 0.18,
         decaySec: 0.24,
         offsetSec: Math.random() * 1.8,
       });
-      scheduleNoise(ctx, out, this.pinkNoise, t + 0.02, {
+
+      // Muted shoulder/armor contact with cobblestone mid-roll (pure damped noise, no synth tones).
+      const tumbleAt = t + 0.14;
+      scheduleNoise(ctx, out, this.brownNoise, tumbleAt, {
         filterType: 'lowpass',
-        freqStart: 760 * p,
-        freqEnd: 190 * p,
-        q: 0.9,
-        attackSec: 0.11,
-        peak: 0.15,
-        decaySec: 0.26,
+        freqStart: 250 * p,
+        freqEnd: 85 * p,
+        q: 0.75,
+        attackSec: 0.008,
+        peak: 0.22,
+        decaySec: 0.12,
+        offsetSec: Math.random() * 1.8,
+      });
+      scheduleNoise(ctx, out, this.pinkNoise, tumbleAt + 0.005, {
+        filterType: 'bandpass',
+        freqStart: 540 * p,
+        freqEnd: 290 * p,
+        q: 1.25,
+        attackSec: 0.004,
+        peak: 0.07,
+        decaySec: 0.07,
         offsetSec: Math.random() * 1.8,
       });
 
-      // Leather/plate armor clack mid-roll.
-      const clackOut = createOutput(ctx, dry, reverb, 0.7, 0.72);
-      scheduleNoise(ctx, clackOut, this.whiteNoise, t + 0.11, {
-        filterType: 'bandpass',
-        freqStart: 1150 * p,
-        freqEnd: 540 * p,
-        q: 2.4,
-        attackSec: 0.002,
-        peak: 0.17,
-        decaySec: 0.055,
-        offsetSec: Math.random() * 2,
-      });
-      const clackModes = [520, 980];
-      for (let i = 0; i < clackModes.length; i += 1) {
-        const freq = (clackModes[i] ?? 520) * p;
-        scheduleTone(ctx, clackOut, t + 0.112 + i * 0.004, {
-          type: 'triangle',
-          freqStart: freq,
-          freqEnd: freq * 0.94,
-          attackSec: 0.002,
-          peak: 0.075 / (1 + i * 0.5),
-          decaySec: 0.11 - i * 0.025,
-        });
-      }
-
-      // Muted cobblestone landing thump.
-      const landAt = t + 0.3;
+      // Soft cobblestone foot-plant settle at the end of the roll.
+      const landAt = t + 0.34;
       scheduleTone(ctx, out, landAt, {
         type: 'sine',
-        freqStart: 96 * p,
-        freqEnd: 40,
-        attackSec: 0.004,
-        peak: 0.36,
-        decaySec: 0.18,
+        freqStart: 64 * p,
+        freqEnd: 36,
+        attackSec: 0.006,
+        peak: 0.13,
+        decaySec: 0.095,
       });
-      scheduleNoise(ctx, out, this.pinkNoise, landAt, {
+      scheduleNoise(ctx, out, this.brownNoise, landAt, {
         filterType: 'lowpass',
-        freqStart: 340 * p,
-        freqEnd: 110,
-        q: 0.8,
-        attackSec: 0.004,
-        peak: 0.24,
-        decaySec: 0.16,
+        freqStart: 220 * p,
+        freqEnd: 75,
+        q: 0.75,
+        attackSec: 0.005,
+        peak: 0.2,
+        decaySec: 0.13,
         offsetSec: Math.random() * 1.8,
       });
-      scheduleNoise(ctx, out, this.whiteNoise, landAt + 0.008, {
+      scheduleNoise(ctx, out, this.pinkNoise, landAt + 0.006, {
         filterType: 'bandpass',
-        freqStart: 1450 * p,
-        freqEnd: 800 * p,
-        q: 2.2,
-        attackSec: 0.002,
-        peak: 0.055,
-        decaySec: 0.035,
+        freqStart: 760 * p,
+        freqEnd: 380 * p,
+        q: 1.4,
+        attackSec: 0.003,
+        peak: 0.032,
+        decaySec: 0.04,
         offsetSec: Math.random() * 1.8,
       });
     });
