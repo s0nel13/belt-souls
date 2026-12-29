@@ -74,6 +74,9 @@ const FOOTSTEP_SPRINT_SEC = 0.3;
 const GLTF_FADE_SEC = 0.14;
 const GLTF_SNAPPY_FADE_SEC = 0.07;
 const GLTF_PLAYER_HEIGHT = 1.82;
+const GLTF_ROLL_PIVOT_REST_Y = 0.85;
+const GLTF_ROLL_TUCK_OFFSET = 0.32;
+const GLTF_ROLL_TUMBLE_PORTION = 0.78;
 
 const ALL_ACTIONS: readonly InputAction[] = ['ROLL', 'ATTACK_LIGHT', 'ATTACK_HEAVY', 'HEAL'];
 
@@ -392,8 +395,8 @@ export class Player {
     this.trail.clear();
     this.resetBloodTint();
     if (this.gltfRollPivot) {
-      this.gltfRollPivot.rotation.x = 0;
-      this.gltfRollPivot.rotation.y = 0;
+      this.gltfRollPivot.rotation.set(0, 0, 0);
+      this.gltfRollPivot.position.set(0, GLTF_ROLL_PIVOT_REST_Y, 0);
     }
     this.resetGltfAnimation();
     this.updateVisuals(0, false, 0, false);
@@ -791,11 +794,11 @@ export class Player {
     this.gltfRig = rig;
     this.bodyRoot.visible = false;
 
-    // Inner somersault pivot around hip height; resets to 0 outside ROLL.
+    // Inner somersault pivot around hip height; resets to rest outside ROLL.
     const rollPivot = new THREE.Group();
     rollPivot.name = 'GltfRollPivot';
-    rollPivot.position.set(0, 0.85, 0);
-    rig.root.position.set(0, -0.85, 0);
+    rollPivot.position.set(0, GLTF_ROLL_PIVOT_REST_Y, 0);
+    rig.root.position.set(0, -GLTF_ROLL_PIVOT_REST_Y, 0);
     rig.root.rotation.set(0, 0, 0);
     rollPivot.add(rig.root);
     this.group.add(rollPivot);
@@ -1706,8 +1709,8 @@ export class Player {
   // ---------------------------------------------------------------------------
   private resetGltfAnimation(): void {
     if (this.gltfRollPivot) {
-      this.gltfRollPivot.rotation.x = 0;
-      this.gltfRollPivot.rotation.y = 0;
+      this.gltfRollPivot.rotation.set(0, 0, 0);
+      this.gltfRollPivot.position.set(0, GLTF_ROLL_PIVOT_REST_Y, 0);
     }
     if (!this.gltfRig) return;
     this.gltfRig.mixer.stopAllAction();
@@ -1738,7 +1741,7 @@ export class Player {
         candidates = ['Run', 'Walk'];
         break;
       case 'ROLL':
-        candidates = ['Jump'];
+        candidates = ['Roll', 'Idle_Combat'];
         loop = false;
         targetDurationSec = PLAYER_CONSTANTS.ROLL_TOTAL_SEC;
         clampAtEnd = true;
@@ -1798,9 +1801,19 @@ export class Player {
     if (this.gltfRollPivot) {
       if (state === 'ROLL') {
         const p = clamp(this.stateElapsed / PLAYER_CONSTANTS.ROLL_TOTAL_SEC, 0, 1);
-        this.gltfRollPivot.rotation.x = ease01(p) * TWO_PI;
+        const rollPhase = clamp(p / GLTF_ROLL_TUMBLE_PORTION, 0, 1);
+        const theta = ease01(rollPhase) * TWO_PI;
+        this.gltfRollPivot.rotation.x = theta;
+        this.gltfRollPivot.rotation.z = Math.sin(rollPhase * Math.PI) * 0.22;
+        this.gltfRollPivot.position.set(
+          0,
+          GLTF_ROLL_PIVOT_REST_Y - GLTF_ROLL_TUCK_OFFSET * (1 - Math.cos(theta)),
+          GLTF_ROLL_TUCK_OFFSET * Math.sin(theta),
+        );
       } else {
         this.gltfRollPivot.rotation.x = 0;
+        this.gltfRollPivot.rotation.z = 0;
+        this.gltfRollPivot.position.set(0, GLTF_ROLL_PIVOT_REST_Y, 0);
       }
       if (
         state === 'ATTACK_LIGHT' &&
