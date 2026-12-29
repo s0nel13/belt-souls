@@ -1450,65 +1450,48 @@ export class SoundEngine {
     });
   }
 
-  /** Crisp wet-cobblestone heel tap + whisper-quiet plate/chainmail clink. */
+  /** Soft, deep leather-and-iron boot thud on damp cobblestones (no harsh highs). */
   playFootstep(sprinting: boolean): void {
     this.withRunning((ctx, dry, reverb) => {
       const t = ctx.currentTime;
-      const p = jitterFactor(0.085);
+      const p = jitterFactor(0.08);
       const p2 = jitterFactor(0.09);
-      const out = createOutput(ctx, dry, reverb, 1, 0.32);
+      const out = createOutput(ctx, dry, reverb, 0.92, 0.22);
 
-      // Crisp wet-cobblestone heel tap (520–1200 Hz, 22 ms click).
-      scheduleNoise(ctx, out, this.whiteNoise, t, {
-        filterType: 'bandpass',
-        freqStart: (sprinting ? 1160 : 930) * p,
-        freqEnd: (sprinting ? 730 : 560) * p,
-        q: 1.15,
-        attackSec: 0.001,
-        peak: sprinting ? 0.145 : 0.09,
-        decaySec: 0.022,
-        offsetSec: Math.random() * 2,
-      });
-      scheduleNoise(ctx, out, this.pinkNoise, t, {
-        filterType: 'bandpass',
-        freqStart: 520 * p2,
-        freqEnd: 280 * p2,
-        q: 1.35,
-        attackSec: 0.002,
-        peak: sprinting ? 0.1 : 0.068,
-        decaySec: 0.03,
-        offsetSec: Math.random() * 2,
-      });
+      // Deep muted boot-heel weight on stone (70–210 Hz).
       scheduleNoise(ctx, out, this.brownNoise, t, {
         filterType: 'lowpass',
-        freqStart: 190 * p2,
-        freqEnd: 95,
-        q: 0.8,
-        attackSec: 0.003,
-        peak: sprinting ? 0.07 : 0.045,
-        decaySec: 0.035,
+        freqStart: (sprinting ? 215 : 175) * p,
+        freqEnd: 72 * p,
+        q: 0.75,
+        attackSec: 0.005,
+        peak: sprinting ? 0.13 : 0.085,
+        decaySec: 0.055,
         offsetSec: Math.random() * 2,
       });
 
-      // Whisper-quiet plate/chainmail clink, pitch-varied every step (4.6–7.2 kHz).
-      const clinkBase = (4600 + Math.random() * 2600) * p2;
-      scheduleTone(ctx, out, t + 0.004, {
-        type: 'sine',
-        freqStart: clinkBase,
-        freqEnd: clinkBase * 0.992,
-        attackSec: 0.001,
-        peak: sprinting ? 0.024 : 0.014,
-        decaySec: 0.05,
-        detuneCents: Math.random() * 16 - 8,
+      // Soft damp-stone sole contact (170–420 Hz, warm roll-off).
+      scheduleNoise(ctx, out, this.pinkNoise, t + 0.003, {
+        filterType: 'lowpass',
+        freqStart: (sprinting ? 430 : 340) * p2,
+        freqEnd: 165 * p2,
+        q: 0.7,
+        attackSec: 0.005,
+        peak: sprinting ? 0.068 : 0.044,
+        decaySec: 0.038,
+        offsetSec: Math.random() * 2,
       });
-      scheduleTone(ctx, out, t + 0.008, {
-        type: 'sine',
-        freqStart: clinkBase * 1.41,
-        freqEnd: clinkBase * 1.4,
-        attackSec: 0.001,
-        peak: sprinting ? 0.015 : 0.009,
-        decaySec: 0.036,
-        detuneCents: Math.random() * 14 - 7,
+
+      // Subtle low cobblestone grit settle (180–320 Hz).
+      scheduleNoise(ctx, out, this.pinkNoise, t + 0.006, {
+        filterType: 'bandpass',
+        freqStart: (sprinting ? 320 : 260) * p,
+        freqEnd: 150 * p,
+        q: 0.95,
+        attackSec: 0.004,
+        peak: sprinting ? 0.038 : 0.024,
+        decaySec: 0.032,
+        offsetSec: Math.random() * 2,
       });
     });
   }
