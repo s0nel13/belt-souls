@@ -52,14 +52,15 @@ export function bindAudioHooks(events: EventBus, sound: SoundEngine): () => void
     events.on('HIT_LANDED', (payload) => {
       const heavy =
         payload.payload.isHeavy === true || payload.payload.weaponId === 'hammer';
-      sound.playHitImpact(heavy);
+      const variant = payload.payload.weaponId === 'hammer' ? 'hammer' : 'sword';
+      sound.playHitImpact(heavy, variant);
     }),
   );
 
   unsubscribers.push(
     events.on('PLAYER_DAMAGED', (payload) => {
       const heavy = payload.isHeavy === true || payload.amount >= 35;
-      sound.playHitImpact(heavy);
+      sound.playHitImpact(heavy, 'player');
     }),
   );
 
@@ -110,7 +111,8 @@ export function bindAudioHooks(events: EventBus, sound: SoundEngine): () => void
 
   unsubscribers.push(
     events.on('BOSS_STAGGERED', () => {
-      resetBossAudio();
+      sound.stopLeatherTension();
+      sound.playStaggerBreak();
     }),
   );
 
