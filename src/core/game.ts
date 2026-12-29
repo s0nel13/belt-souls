@@ -531,8 +531,17 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
   // UI / pointer-lock / settings callbacks
   // ---------------------------------------------------------------------------
 
+  private blurFocusedControl(): void {
+    if (typeof document === 'undefined') return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) {
+      active.blur();
+    }
+  }
+
   private handleStartGame(): void {
     if (this.gamePhase !== 'TITLE') return;
+    this.blurFocusedControl();
     this.input.reset();
     this.sound.unlock();
     this.sound.startAmbient();
@@ -542,6 +551,7 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
 
   private handleResume(): void {
     if (this.gamePhase !== 'PAUSED') return;
+    this.blurFocusedControl();
     this.input.reset();
     this.sound.unlock();
     this.sound.startAmbient();
@@ -550,6 +560,7 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
   }
 
   private handleRestart(): void {
+    this.blurFocusedControl();
     this.resetWorld('restart');
     this.input.reset();
     this.sound.unlock();

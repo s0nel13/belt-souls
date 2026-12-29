@@ -326,6 +326,11 @@ export class InputManager {
   };
 
   private readonly handleMouseDown = (event: MouseEvent): void => {
+    if (!this.pointerLocked) {
+      // Silently re-acquire Pointer Lock if Chromium's post-Esc cooldown rejected
+      // the lock request made from the Pause menu button click.
+      this.requestPointerLock();
+    }
     if (event.button === 0) {
       this.buffer.push('ATTACK_LIGHT');
     } else if (event.button === 1) {
@@ -352,17 +357,21 @@ export class InputManager {
   };
 
   private readonly handlePointerLockChange = (): void => {
+    const prevLocked = this.pointerLocked;
     const locked = typeof document !== 'undefined' && document.pointerLockElement === this.canvas;
     this.pointerLocked = locked;
-    if (this.onPointerLockChangeCb) {
+    // Only notify on real lock transitions (e.g. true -> false when pressing Esc
+    // in gameplay), never on redundant false -> false events.
+    if (locked !== prevLocked && this.onPointerLockChangeCb) {
       this.onPointerLockChangeCb(locked);
     }
   };
 
   private readonly handlePointerLockError = (): void => {
-    this.pointerLocked = false;
-    if (this.onPointerLockChangeCb) {
-      this.onPointerLockChangeCb(false);
-    }
+    // A failed requestPointerLock (e.g. Chromium's ~1.3 s post-Esc cooldown when
+    // clicking Resume or Reset at Bonfire) must NOT simulate exiting an active
+    // lock and re-open the Pause menu.
+    this.pointerLocked =
+      typeof document !== 'undefined' && document.pointerLockElement === this.canvas;
   };
 }
