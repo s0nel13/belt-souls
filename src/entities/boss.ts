@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
   BOSS_CONSTANTS,
-  LEVEL_CONSTANTS,
   clamp,
   clampDelta,
   normalizeAngle,
@@ -103,7 +102,9 @@ export class Boss {
     this.telegraph = new FloorTelegraph();
 
     this.group.name = 'Boss_Overlook';
-    this.group.add(this.rig.group, this.belt.group, this.telegraph.mesh);
+    // Floor telegraph kept hidden so the boss's main belt slam reads purely via body/belt tell.
+    this.telegraph.setVisible(false);
+    this.group.add(this.rig.group, this.belt.group);
 
     this.lockOnTarget = {
       id: LOCK_ON_ID,
@@ -123,7 +124,6 @@ export class Boss {
       healPunishFlash: 0,
     };
 
-    this.telegraph.setVisible(true);
     this.syncRigTransform();
     this.rig.updatePose(this.poseScratch, 0);
     this.rig.group.updateMatrixWorld(true);
@@ -390,43 +390,9 @@ export class Boss {
       : BOSS_CONSTANTS.BELT_SLAM.P1_ARC_DEG;
   }
 
-  private updateTelegraph(result: BossAIStepResult | null, elapsedSec: number): void {
-    this.telegraph.setTransform(
-      LEVEL_CONSTANTS.ARENA_CENTER,
-      0,
-      LEVEL_CONSTANTS.ARENA_RADIUS,
-    );
-    if (!result) {
-      this.telegraph.setState(this.phaseArcDeg(), 'NONE', 0, 0, elapsedSec);
-      return;
-    }
-
-    let intensity = 0;
-    switch (result.telegraphMode) {
-      case 'WINDUP':
-        intensity = this.ai.phase === 2 ? 1.15 : 1.0;
-        break;
-      case 'HOLD':
-        intensity = 1.1 + 0.4 * result.phaseProgress;
-        break;
-      case 'SNAP':
-        intensity = 1.7;
-        break;
-      case 'STRIKE':
-        intensity = 1.9;
-        break;
-      default:
-        intensity = 0;
-        break;
-    }
-
-    this.telegraph.setState(
-      result.telegraphArcDeg,
-      result.telegraphMode,
-      intensity,
-      result.phaseProgress,
-      elapsedSec,
-    );
+  private updateTelegraph(_result: BossAIStepResult | null, elapsedSec: number): void {
+    this.telegraph.setVisible(false);
+    this.telegraph.setState(this.phaseArcDeg(), 'NONE', 0, 0, elapsedSec);
   }
 
   private updateVfx(result: BossAIStepResult, step: number): void {
