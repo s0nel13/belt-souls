@@ -31,7 +31,7 @@ export function bindAudioHooks(events: EventBus, sound: SoundEngine): () => void
       if (payload.weaponId === 'hammer') {
         sound.playHammerSwing(heavy);
       } else {
-        sound.playSwordWhoosh(heavy);
+        sound.playSwordWhoosh(heavy, payload.comboIndex);
       }
     }),
   );

@@ -6,13 +6,21 @@ import {
 } from '../src/core/constants';
 import { InputBuffer } from '../src/core/input';
 import {
+  COMBO_CHAIN_WINDOW_SEC,
+  COMBO_EARLY_CANCEL_RECOVERY_FRAC,
+  ROLL_EARLY_CANCEL_RECOVERY_FRAC,
+  canEarlyCancelAttack,
+  consumeNextComboIndex,
   consumeStamina,
+  createComboChainState,
   createEstusState,
   createStaminaState,
   getWeaponAttackDef,
   isRollInvulnerable,
   isTargetInAttackArc,
+  resetComboChain,
   startEstus,
+  tickComboChain,
   tickEstus,
   tickStamina,
 } from '../src/combat/weapons';
@@ -234,6 +242,94 @@ describe('Weapons and attack arcs', () => {
     ).toBe(true);
     // 360-degree arc hits behind within reach.
     expect(isTargetInAttackArc(attacker, 0, { x: 0, z: -2 }, 0.5, 3.0, 360)).toBe(true);
+  });
+});
+
+describe('Elden Ring 3-hit combo chain', () => {
+  it('advances 0 -> 1 -> 2 -> 0 sequentially', () => {
+    const state = createComboChainState();
+    expect(state).toEqual({ nextIndex: 0, windowTimer: 0 });
+    expect(consumeNextComboIndex(state, 3)).toBe(0);
+    expect(state.nextIndex).toBe(1);
+    expect(consumeNextComboIndex(state, 3)).toBe(1);
+    expect(state.nextIndex).toBe(2);
+    expect(consumeNextComboIndex(state, 3)).toBe(2);
+    expect(state.nextIndex).toBe(0);
+    expect(state.windowTimer).toBe(0);
+    expect(consumeNextComboIndex(state, 3)).toBe(0);
+  });
+
+  it('continues within the 0.55s window and resets after waiting >= 0.55s', () => {
+    expect(COMBO_CHAIN_WINDOW_SEC).toBeCloseTo(0.55, 6);
+    const state = createComboChainState();
+    expect(consumeNextComboIndex(state, 3)).toBe(0);
+    expect(state.windowTimer).toBeCloseTo(COMBO_CHAIN_WINDOW_SEC, 6);
+
+    tickComboChain(state, 0.54);
+    expect(state.nextIndex).toBe(1);
+    expect(state.windowTimer).toBeGreaterThan(0);
+    expect(consumeNextComboIndex(state, 3)).toBe(1);
+
+    tickComboChain(state, COMBO_CHAIN_WINDOW_SEC);
+    expect(state.nextIndex).toBe(0);
+    expect(state.windowTimer).toBe(0);
+    expect(consumeNextComboIndex(state, 3)).toBe(0);
+  });
+
+  it('resets back to 0 via resetComboChain and guards single-hit combos', () => {
+    const state = createComboChainState();
+    expect(consumeNextComboIndex(state, 3)).toBe(0);
+    expect(consumeNextComboIndex(state, 3)).toBe(1);
+    expect(state.nextIndex).toBe(2);
+    resetComboChain(state);
+    expect(state).toEqual({ nextIndex: 0, windowTimer: 0 });
+    expect(consumeNextComboIndex(state, 3)).toBe(0);
+
+    const singleHit = createComboChainState();
+    expect(consumeNextComboIndex(singleHit, 1)).toBe(0);
+    expect(consumeNextComboIndex(singleHit, 0)).toBe(0);
+    expect(singleHit).toEqual({ nextIndex: 0, windowTimer: 0 });
+  });
+
+  it('allows early combo cancel at 50% recovery for Hits 1 & 2 but not Hit 3 finisher', () => {
+    expect(COMBO_EARLY_CANCEL_RECOVERY_FRAC).toBeCloseTo(0.5, 6);
+    const hit1 = getWeaponAttackDef('sword', 'light', 0);
+    const hit2 = getWeaponAttackDef('sword', 'light', 1);
+    const hit3 = getWeaponAttackDef('sword', 'light', 2);
+
+    const activeEnd1 = hit1.windupSec + hit1.activeSec;
+    const cancel1 = activeEnd1 + hit1.recoverySec * COMBO_EARLY_CANCEL_RECOVERY_FRAC;
+    expect(canEarlyCancelAttack(cancel1 - 0.01, hit1, 'ATTACK_LIGHT', false)).toBe(false);
+    expect(canEarlyCancelAttack(cancel1, hit1, 'ATTACK_LIGHT', false)).toBe(true);
+    expect(canEarlyCancelAttack(cancel1, hit1, 'ATTACK_HEAVY', false)).toBe(true);
+
+    const activeEnd2 = hit2.windupSec + hit2.activeSec;
+    const cancel2 = activeEnd2 + hit2.recoverySec * COMBO_EARLY_CANCEL_RECOVERY_FRAC;
+    expect(canEarlyCancelAttack(cancel2 - 0.01, hit2, 'ATTACK_LIGHT', false)).toBe(false);
+    expect(canEarlyCancelAttack(cancel2, hit2, 'ATTACK_LIGHT', false)).toBe(true);
+
+    const hit3Total = hit3.windupSec + hit3.activeSec + hit3.recoverySec;
+    expect(canEarlyCancelAttack(hit3Total, hit3, 'ATTACK_LIGHT', true)).toBe(false);
+    expect(canEarlyCancelAttack(hit3Total, hit3, 'ATTACK_HEAVY', true)).toBe(false);
+    expect(canEarlyCancelAttack(Number.NaN, hit1, 'ATTACK_LIGHT', false)).toBe(false);
+    expect(canEarlyCancelAttack(Number.POSITIVE_INFINITY, hit1, 'ROLL', false)).toBe(false);
+  });
+
+  it('allows roll cancel at 70% recovery including the finisher', () => {
+    expect(ROLL_EARLY_CANCEL_RECOVERY_FRAC).toBeCloseTo(0.7, 6);
+    const hit1 = getWeaponAttackDef('sword', 'light', 0);
+    const hit3 = getWeaponAttackDef('sword', 'light', 2);
+
+    const activeEnd1 = hit1.windupSec + hit1.activeSec;
+    const rollCancel1 = activeEnd1 + hit1.recoverySec * ROLL_EARLY_CANCEL_RECOVERY_FRAC;
+    expect(canEarlyCancelAttack(rollCancel1 - 0.01, hit1, 'ROLL', false)).toBe(false);
+    expect(canEarlyCancelAttack(rollCancel1, hit1, 'ROLL', false)).toBe(true);
+
+    const activeEnd3 = hit3.windupSec + hit3.activeSec;
+    const rollCancel3 = activeEnd3 + hit3.recoverySec * ROLL_EARLY_CANCEL_RECOVERY_FRAC;
+    expect(canEarlyCancelAttack(rollCancel3 - 0.01, hit3, 'ROLL', true)).toBe(false);
+    expect(canEarlyCancelAttack(rollCancel3, hit3, 'ROLL', true)).toBe(true);
+    expect(canEarlyCancelAttack(rollCancel3, hit3, 'ATTACK_LIGHT', true)).toBe(false);
   });
 });
 

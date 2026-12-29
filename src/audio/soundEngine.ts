@@ -866,12 +866,29 @@ export class SoundEngine {
   }
 
   /** Pure turbulent air-cut for sword swings (no tonal beeps). */
-  playSwordWhoosh(heavy: boolean): void {
+  playSwordWhoosh(heavy: boolean, comboIndex = 0): void {
+    const idx = Number.isFinite(comboIndex) ? Math.max(0, Math.floor(comboIndex)) : 0;
+    const isBackhand = idx === 1;
+    const isFinisher = idx === 2;
     this.withRunning((ctx, dry, reverb) => {
       const t = ctx.currentTime;
-      const dur = (heavy ? 0.36 : 0.24) * (0.94 + Math.random() * 0.12);
-      const p = jitterFactor(0.075) * (heavy ? 0.82 : 1);
-      const out = createOutput(ctx, dry, reverb, 1, heavy ? 0.34 : 0.26);
+      const rand = 0.94 + Math.random() * 0.12;
+      const dur = isBackhand
+        ? 0.2 * rand
+        : isFinisher
+          ? (heavy ? 0.54 : 0.42) * rand
+          : (heavy ? 0.36 : 0.24) * rand;
+      const p =
+        jitterFactor(0.075) *
+        (heavy ? 0.82 : 1) *
+        (isBackhand ? 1.14 : isFinisher ? 0.84 : 1);
+      const out = createOutput(
+        ctx,
+        dry,
+        reverb,
+        1,
+        isFinisher ? 0.42 : heavy ? 0.34 : 0.26,
+      );
 
       // Main turbulent air-cut: pink noise bandpass 1250 -> 260 Hz.
       scheduleNoise(ctx, out, this.pinkNoise, t, {
@@ -880,8 +897,8 @@ export class SoundEngine {
         freqEnd: 260 * p,
         q: 1.5,
         attackSec: dur * 0.33,
-        peak: heavy ? 0.36 : 0.25,
-        decaySec: dur * 0.67,
+        peak: isFinisher ? (heavy ? 0.42 : 0.32) : heavy ? 0.36 : 0.25,
+        decaySec: isBackhand ? 0.15 : isFinisher ? dur * 0.72 : dur * 0.67,
         offsetSec: Math.random() * 1.8,
       });
 
@@ -892,8 +909,8 @@ export class SoundEngine {
         freqEnd: 320 * p,
         q: 1.15,
         attackSec: dur * 0.26,
-        peak: heavy ? 0.2 : 0.14,
-        decaySec: dur * 0.62,
+        peak: isFinisher ? 0.18 : heavy ? 0.2 : 0.14,
+        decaySec: isBackhand ? 0.14 : isFinisher ? dur * 0.68 : dur * 0.62,
         offsetSec: Math.random() * 1.8,
       });
 
@@ -904,10 +921,34 @@ export class SoundEngine {
         freqEnd: 1300 * p,
         q: 2.4,
         attackSec: dur * 0.22,
-        peak: heavy ? 0.14 : 0.095,
-        decaySec: dur * 0.58,
+        peak: isFinisher ? 0.16 : heavy ? 0.14 : isBackhand ? 0.11 : 0.095,
+        decaySec: isBackhand ? 0.13 : isFinisher ? dur * 0.65 : dur * 0.58,
         offsetSec: Math.random() * 1.8,
       });
+
+      if (isFinisher) {
+        // Subtle gleaming high steel-edge shimmer into cathedral reverb.
+        const shimmerOut = createOutput(ctx, dry, reverb, 0.28, 0.9);
+        scheduleNoise(ctx, shimmerOut, this.whiteNoise, t + dur * 0.16, {
+          filterType: 'bandpass',
+          freqStart: 5200 * p,
+          freqEnd: 6800 * p,
+          q: 3.4,
+          attackSec: 0.02,
+          peak: 0.075,
+          decaySec: 0.3,
+          offsetSec: Math.random() * 1.8,
+        });
+        scheduleTone(ctx, shimmerOut, t + dur * 0.18, {
+          type: 'sine',
+          freqStart: 2637,
+          freqEnd: 3136,
+          attackSec: 0.018,
+          peak: 0.035,
+          decaySec: 0.34,
+          detuneCents: 4,
+        });
+      }
     });
   }
 

@@ -153,6 +153,83 @@ export function getWeaponAttackDef(
   return def ?? WEAPON_CONFIGS.sword.lightCombo[0];
 }
 
+export const COMBO_CHAIN_WINDOW_SEC = 0.55;
+export const COMBO_EARLY_CANCEL_RECOVERY_FRAC = 0.5;
+export const ROLL_EARLY_CANCEL_RECOVERY_FRAC = 0.7;
+
+export interface ComboChainState {
+  nextIndex: number;
+  windowTimer: number;
+}
+
+export function createComboChainState(): ComboChainState {
+  return { nextIndex: 0, windowTimer: 0 };
+}
+
+export function tickComboChain(state: ComboChainState, dt: number): void {
+  if (!Number.isFinite(state.nextIndex) || state.nextIndex < 0) {
+    state.nextIndex = 0;
+  }
+  if (!Number.isFinite(state.windowTimer) || state.windowTimer < 0) {
+    state.windowTimer = 0;
+  }
+  const step = Number.isFinite(dt) && dt > 0 ? dt : 0;
+  state.windowTimer = Math.max(0, state.windowTimer - step);
+  if (state.windowTimer <= 0) {
+    state.nextIndex = 0;
+  }
+}
+
+export function consumeNextComboIndex(
+  state: ComboChainState,
+  comboLength: number,
+): number {
+  if (!Number.isFinite(comboLength) || comboLength <= 1) return 0;
+  const length = Math.max(1, Math.floor(comboLength));
+  if (!Number.isFinite(state.nextIndex) || state.nextIndex < 0) {
+    state.nextIndex = 0;
+  }
+  const idx = Math.floor(state.nextIndex) % length;
+  if (idx >= length - 1) {
+    state.nextIndex = 0;
+    state.windowTimer = 0;
+  } else {
+    state.nextIndex = idx + 1;
+    state.windowTimer = COMBO_CHAIN_WINDOW_SEC;
+  }
+  return idx;
+}
+
+export function resetComboChain(state: ComboChainState): void {
+  state.nextIndex = 0;
+  state.windowTimer = 0;
+}
+
+export function canEarlyCancelAttack(
+  elapsedSec: number,
+  def: WeaponAttackDef,
+  action: 'ATTACK_LIGHT' | 'ATTACK_HEAVY' | 'ROLL',
+  isFinisher: boolean,
+): boolean {
+  if (!Number.isFinite(elapsedSec) || !def) return false;
+  if (
+    !Number.isFinite(def.windupSec) ||
+    !Number.isFinite(def.activeSec) ||
+    !Number.isFinite(def.recoverySec)
+  ) {
+    return false;
+  }
+  const activeEnd = def.windupSec + def.activeSec;
+  if (action === 'ROLL') {
+    return elapsedSec >= activeEnd + def.recoverySec * ROLL_EARLY_CANCEL_RECOVERY_FRAC;
+  }
+  if (action === 'ATTACK_LIGHT' || action === 'ATTACK_HEAVY') {
+    if (isFinisher) return false;
+    return elapsedSec >= activeEnd + def.recoverySec * COMBO_EARLY_CANCEL_RECOVERY_FRAC;
+  }
+  return false;
+}
+
 const DEG_PER_RAD = 180 / Math.PI;
 
 /**

@@ -25,15 +25,21 @@ import type { MaterialLibrary } from '../graphics/materials';
 import { cloneRiggedCharacter, type RiggedCharacterInstance } from '../graphics/assets';
 import { RibbonTrail } from '../graphics/ribbonTrail';
 import {
+  canEarlyCancelAttack,
+  consumeNextComboIndex,
   consumeStamina,
+  createComboChainState,
   createEstusState,
   createStaminaState,
   getWeaponAttackDef,
   isRollInvulnerable,
+  resetComboChain,
   startEstus,
+  tickComboChain,
   tickEstus,
   tickStamina,
 } from '../combat/weapons';
+import type { ComboChainState } from '../combat/weapons';
 
 /**
  * Player knight: sculpted procedural armour, 4-segment hinged cloak, dodge-only
@@ -168,6 +174,7 @@ export class Player {
   // ---------------------------------------------------------------------------
   // State machine fields
   // ---------------------------------------------------------------------------
+  private readonly comboChain: ComboChainState = createComboChainState();
   private stateElapsed = 0;
   private rollDirX = 0;
   private rollDirZ = 0;
@@ -282,6 +289,7 @@ export class Player {
     this.trail.setColor(WEAPON_CONFIGS[id].trailColorHex);
     this.trail.clear();
     this.trail.setActive(false);
+    resetComboChain(this.comboChain);
     this.resetBloodTint();
     this.events.emit('WEAPON_SWAPPED', { weaponId: id });
     return true;
@@ -305,6 +313,7 @@ export class Player {
     this.attackHasActive = false;
     this.trail.setActive(false);
     this.trail.clear();
+    resetComboChain(this.comboChain);
     if (this.estus.active) this.estus.active = false;
 
     const sourceX = Number.isFinite(payload.sourcePos.x) ? payload.sourcePos.x : this.position.x;
@@ -372,6 +381,7 @@ export class Player {
     this.state = 'IDLE';
     this.stateElapsed = 0;
     this.attackHasActive = false;
+    resetComboChain(this.comboChain);
     this.knockbackSpeed = 0;
     this.footstepTimer = 0;
     this.walkBlend = 0;
@@ -381,7 +391,10 @@ export class Player {
     this.trail.setActive(false);
     this.trail.clear();
     this.resetBloodTint();
-    if (this.gltfRollPivot) this.gltfRollPivot.rotation.x = 0;
+    if (this.gltfRollPivot) {
+      this.gltfRollPivot.rotation.x = 0;
+      this.gltfRollPivot.rotation.y = 0;
+    }
     this.resetGltfAnimation();
     this.updateVisuals(0, false, 0, false);
     this.updateWeaponVisibility();
@@ -465,6 +478,7 @@ export class Player {
       case 'IDLE':
       case 'MOVE':
       case 'SPRINT': {
+        tickComboChain(this.comboChain, step);
         const action = input.consumeBufferedAction(ALL_ACTIONS);
         const started =
           action !== null &&
@@ -574,6 +588,58 @@ export class Player {
         } else {
           this.attackHasActive = false;
           this.trail.setActive(false);
+        }
+
+        if (this.stateElapsed < total) {
+          const comboLength = WEAPON_CONFIGS[this.weaponId].lightCombo.length;
+          const isFinisher =
+            this.attackKind === 'heavy' || this.attackComboIndex >= comboLength - 1;
+
+          // Crisp combo chaining out of late recovery on Hits 1 & 2.
+          if (canEarlyCancelAttack(this.stateElapsed, def, 'ATTACK_LIGHT', isFinisher)) {
+            const nextAttack = input.consumeBufferedAction(['ATTACK_LIGHT', 'ATTACK_HEAVY']);
+            if (nextAttack) {
+              this.attackHasActive = false;
+              this.trail.setActive(false);
+              this.trail.clear();
+              const started = this.executeBufferedAction(
+                nextAttack,
+                moveX,
+                moveZ,
+                hasMove,
+                hasLockedTarget,
+                lockYaw,
+                stateAtStart,
+              );
+              if (started) {
+                sampleTrail = false;
+                break;
+              }
+            }
+          }
+
+          // Souls roll-cancel out of late recovery (including the Hit 3 finisher).
+          if (canEarlyCancelAttack(this.stateElapsed, def, 'ROLL', isFinisher)) {
+            const nextRoll = input.consumeBufferedAction(['ROLL']);
+            if (nextRoll) {
+              this.attackHasActive = false;
+              this.trail.setActive(false);
+              this.trail.clear();
+              const started = this.executeBufferedAction(
+                nextRoll,
+                moveX,
+                moveZ,
+                hasMove,
+                hasLockedTarget,
+                lockYaw,
+                stateAtStart,
+              );
+              if (started) {
+                sampleTrail = false;
+                break;
+              }
+            }
+          }
         }
 
         if (this.stateElapsed >= total) {
@@ -847,17 +913,14 @@ export class Player {
     hasMove: boolean,
     hasLockedTarget: boolean,
     lockYaw: number,
-    previousState: PlayerActionState,
+    _previousState: PlayerActionState,
   ): boolean {
     switch (action) {
       case 'ROLL':
         return this.startRoll(moveDirX, moveDirZ, hasMove, hasLockedTarget, lockYaw);
       case 'ATTACK_LIGHT': {
         const comboLength = WEAPON_CONFIGS[this.weaponId].lightCombo.length;
-        const comboIndex =
-          previousState === 'ATTACK_LIGHT' && comboLength > 0
-            ? (this.attackComboIndex + 1) % comboLength
-            : 0;
+        const comboIndex = consumeNextComboIndex(this.comboChain, comboLength);
         return this.startAttack(
           'light',
           comboIndex,
@@ -893,6 +956,7 @@ export class Player {
     lockYaw: number,
   ): boolean {
     if (!consumeStamina(this.stamina, PLAYER_CONSTANTS.ROLL_STAMINA_COST)) return false;
+    resetComboChain(this.comboChain);
 
     let dirX = moveDirX;
     let dirZ = moveDirZ;
@@ -950,6 +1014,7 @@ export class Player {
   ): boolean {
     const def = getWeaponAttackDef(this.weaponId, kind, comboIndex);
     if (!consumeStamina(this.stamina, def.staminaCost)) return false;
+    if (kind === 'heavy') resetComboChain(this.comboChain);
 
     this.attackKind = kind;
     this.attackDef = def;
@@ -959,7 +1024,13 @@ export class Player {
     this.attackHasActive = false;
     this.attackIdCounter += 1;
 
-    this.trail.setColor(WEAPON_CONFIGS[this.weaponId].trailColorHex);
+    let trailColor = WEAPON_CONFIGS[this.weaponId].trailColorHex;
+    if (this.weaponId === 'sword' && kind === 'light') {
+      if (comboIndex === 0) trailColor = 0xcfe4ff;
+      else if (comboIndex === 1) trailColor = 0xe2f0ff;
+      else if (comboIndex === 2) trailColor = 0xffe2a2;
+    }
+    this.trail.setColor(trailColor);
     this.trail.setActive(false);
     this.trail.clear();
 
@@ -980,6 +1051,7 @@ export class Player {
 
   private startHeal(): boolean {
     if (!startEstus(this.estus)) return false;
+    resetComboChain(this.comboChain);
     this.state = 'HEAL';
     this.stateElapsed = 0;
     this.gltfOneShotSeq += 1;
@@ -1651,7 +1723,10 @@ export class Player {
   // Rigged GLTF animation
   // ---------------------------------------------------------------------------
   private resetGltfAnimation(): void {
-    if (this.gltfRollPivot) this.gltfRollPivot.rotation.x = 0;
+    if (this.gltfRollPivot) {
+      this.gltfRollPivot.rotation.x = 0;
+      this.gltfRollPivot.rotation.y = 0;
+    }
     if (!this.gltfRig) return;
     this.gltfRig.mixer.stopAllAction();
     this.gltfRig.mixer.setTime(0);
@@ -1691,7 +1766,19 @@ export class Player {
       case 'ATTACK_HEAVY': {
         const def = this.attackDef;
         const total = def.windupSec + def.activeSec + def.recoverySec;
-        candidates = ['Attack_Slash'];
+        if (this.weaponId === 'sword' && this.attackKind === 'light') {
+          if (this.attackComboIndex === 1) {
+            candidates = ['Attack_Slash_Backhand', 'Attack_Slash'];
+          } else if (this.attackComboIndex === 2) {
+            candidates = ['Attack_Slash_Finisher', 'Attack_Slash'];
+          } else {
+            candidates = ['Attack_Slash'];
+          }
+        } else if (this.attackKind === 'heavy') {
+          candidates = ['Attack_Slash_Finisher', 'Attack_Slash'];
+        } else {
+          candidates = ['Attack_Slash'];
+        }
         loop = false;
         targetDurationSec = total > 0.01 ? total : 0.5;
         clampAtEnd = true;
@@ -1732,6 +1819,20 @@ export class Player {
         this.gltfRollPivot.rotation.x = ease01(p) * TWO_PI;
       } else {
         this.gltfRollPivot.rotation.x = 0;
+      }
+      if (
+        state === 'ATTACK_LIGHT' &&
+        this.weaponId === 'sword' &&
+        this.attackComboIndex === 2
+      ) {
+        const def = this.attackDef;
+        const activeEnd = def.windupSec + def.activeSec;
+        const spin = ease01(
+          clamp(this.stateElapsed / Math.max(activeEnd, 0.05), 0, 1),
+        );
+        this.gltfRollPivot.rotation.y = spin * TWO_PI;
+      } else {
+        this.gltfRollPivot.rotation.y = 0;
       }
     }
 
@@ -1888,17 +1989,48 @@ export class Player {
       const e = elapsed;
 
       if (this.weaponId === 'sword' && this.attackKind === 'light') {
-        torsoRy = attackPoseValue(0, 0.55, -0.65, e, w, a, r);
-        torsoRx = attackPoseValue(0.02, -0.06, 0.2, e, w, a, r);
-        armRRx = attackPoseValue(-0.32, -2.35, -0.85, e, w, a, r);
-        armRRz = attackPoseValue(0.14, 0.55, -0.35, e, w, a, r);
-        elbowRRx = attackPoseValue(-0.78, -0.45, -0.12, e, w, a, r);
-        armLRx = attackPoseValue(-0.12, 0.25, -0.35, e, w, a, r);
-        armLRz = attackPoseValue(-0.14, -0.45, -0.2, e, w, a, r);
-        elbowLRx = attackPoseValue(-0.28, -0.55, -0.7, e, w, a, r);
-        legLRx = attackPoseValue(0, 0.18, -0.25, e, w, a, r);
-        legRRx = attackPoseValue(0, -0.15, 0.22, e, w, a, r);
-        headRx = attackPoseValue(0, 0.06, 0.08, e, w, a, r);
+        if (this.attackComboIndex === 1) {
+          // Hit 2: left-to-right backhand return slash.
+          torsoRy = attackPoseValue(0, -0.55, 0.65, e, w, a, r);
+          torsoRx = attackPoseValue(0.02, -0.04, 0.18, e, w, a, r);
+          armRRx = attackPoseValue(-0.32, -2.0, -0.7, e, w, a, r);
+          armRRz = attackPoseValue(0.14, -0.45, 0.38, e, w, a, r);
+          elbowRRx = attackPoseValue(-0.78, -0.5, -0.1, e, w, a, r);
+          armLRx = attackPoseValue(-0.12, 0.2, -0.3, e, w, a, r);
+          armLRz = attackPoseValue(-0.14, 0.4, 0.15, e, w, a, r);
+          elbowLRx = attackPoseValue(-0.28, -0.5, -0.65, e, w, a, r);
+          legLRx = attackPoseValue(0, 0.15, -0.22, e, w, a, r);
+          legRRx = attackPoseValue(0, -0.12, 0.2, e, w, a, r);
+          headRx = attackPoseValue(0, 0.05, 0.07, e, w, a, r);
+        } else if (this.attackComboIndex >= 2) {
+          // Hit 3: heavy high-to-low overhead cleaving finisher.
+          torsoRy = attackPoseValue(0, 0.28, -0.32, e, w, a, r);
+          torsoRx = attackPoseValue(0.02, -0.22, 0.42, e, w, a, r);
+          armRRx = attackPoseValue(-0.32, -2.75, -0.55, e, w, a, r);
+          armRRz = attackPoseValue(0.14, 0.25, -0.12, e, w, a, r);
+          elbowRRx = attackPoseValue(-0.78, -0.35, -0.08, e, w, a, r);
+          armLRx = attackPoseValue(-0.12, -2.45, -0.5, e, w, a, r);
+          armLRz = attackPoseValue(-0.14, -0.3, -0.12, e, w, a, r);
+          elbowLRx = attackPoseValue(-0.28, -0.45, -0.1, e, w, a, r);
+          legLRx = attackPoseValue(0, 0.2, -0.32, e, w, a, r);
+          legRRx = attackPoseValue(0, -0.18, 0.26, e, w, a, r);
+          kneeLRx = attackPoseValue(0, 0.12, 0.28, e, w, a, r);
+          kneeRRx = attackPoseValue(0, 0.1, 0.25, e, w, a, r);
+          headRx = attackPoseValue(0, -0.07, 0.15, e, w, a, r);
+        } else {
+          // Hit 1: forehand right-to-left diagonal slash (unchanged).
+          torsoRy = attackPoseValue(0, 0.55, -0.65, e, w, a, r);
+          torsoRx = attackPoseValue(0.02, -0.06, 0.2, e, w, a, r);
+          armRRx = attackPoseValue(-0.32, -2.35, -0.85, e, w, a, r);
+          armRRz = attackPoseValue(0.14, 0.55, -0.35, e, w, a, r);
+          elbowRRx = attackPoseValue(-0.78, -0.45, -0.12, e, w, a, r);
+          armLRx = attackPoseValue(-0.12, 0.25, -0.35, e, w, a, r);
+          armLRz = attackPoseValue(-0.14, -0.45, -0.2, e, w, a, r);
+          elbowLRx = attackPoseValue(-0.28, -0.55, -0.7, e, w, a, r);
+          legLRx = attackPoseValue(0, 0.18, -0.25, e, w, a, r);
+          legRRx = attackPoseValue(0, -0.15, 0.22, e, w, a, r);
+          headRx = attackPoseValue(0, 0.06, 0.08, e, w, a, r);
+        }
       } else if (this.weaponId === 'sword' && this.attackKind === 'heavy') {
         torsoRy = attackPoseValue(0, 0.5, -0.18, e, w, a, r);
         torsoRx = attackPoseValue(0.02, -0.12, 0.32, e, w, a, r);
