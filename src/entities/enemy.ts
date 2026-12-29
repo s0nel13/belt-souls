@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { angleDiff, clamp, clampDelta, normalizeAngle } from '../core/constants';
 import type {
   DamagePayload,
@@ -306,6 +307,10 @@ export class Enemy {
     this.queueCandidate.position.z = this.position.z;
     this.queueCandidate.isAlive = this.isAlive();
     return this.queueCandidate;
+  }
+
+  attachGltfModel(gltf: GLTF, shieldGltf?: GLTF | null): void {
+    this.rig.attachGltfModel(gltf, shieldGltf);
   }
 
   // ---------------------------------------------------------------------------

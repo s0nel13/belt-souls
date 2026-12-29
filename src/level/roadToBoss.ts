@@ -9,6 +9,7 @@ import type {
   WorldColliders,
 } from '../core/types';
 import type { MaterialLibrary } from '../graphics/materials';
+import { cloneStaticProp, type LoadedAssets } from '../graphics/assets';
 import type { FlameSource } from '../graphics/renderer';
 import { FogGateVisual } from '../graphics/fogGateShader';
 import { createRoadWorldColliders } from './colliders';
@@ -158,6 +159,13 @@ function terrainVisualHeightAt(x: number, z: number): number {
   return VALLEY_Y - 0.55 + mountainHeightAt(x, z);
 }
 
+function copyUvToUv1(geometry: THREE.BufferGeometry): void {
+  const uv = geometry.getAttribute('uv');
+  if (uv) {
+    geometry.setAttribute('uv1', uv);
+  }
+}
+
 /**
  * Box geometry with UVs scaled in real meters so a 512x512 ashlar texture
  * keeps constant texel density on every floor, wall, parapet and arena block.
@@ -199,6 +207,7 @@ function createTiledBoxGeometry(
     }
     uv.needsUpdate = true;
   }
+  copyUvToUv1(geometry);
   return geometry;
 }
 
@@ -334,9 +343,14 @@ export class RoadToBossLevel {
 
   private readonly materials: MaterialLibrary;
   private readonly fogGate: FogGateVisual;
-  private readonly flameSources: readonly FlameSource[];
+  private readonly flameSources: FlameSource[];
   private readonly flameTongues: FlameTongue[] = [];
   private readonly props: DestructibleProp[] = [];
+  private readonly flameConeGeometry: THREE.BufferGeometry;
+  private readonly flameMaterial: THREE.Material;
+  private readonly flameCoreMaterial: THREE.Material;
+  private readonly clonedPropGroups: THREE.Group[] = [];
+  private readonly clonedPropMaterials: THREE.Material[] = [];
 
   private readonly ownedGeometries = new Set<THREE.BufferGeometry>();
   private readonly ownedMaterials: THREE.Material[] = [];
@@ -356,6 +370,7 @@ export class RoadToBossLevel {
 
   private sealed = false;
   private lastElapsedSec = 0;
+  private gltfPropsAttached = false;
 
   constructor(materials: MaterialLibrary) {
     this.materials = materials;
@@ -462,6 +477,9 @@ export class RoadToBossLevel {
         toneMapped: false,
       }),
     );
+    this.flameConeGeometry = flameCone;
+    this.flameMaterial = flameMaterial;
+    this.flameCoreMaterial = flameCoreMaterial;
     const ashPileMaterial = this.trackMaterial(
       new THREE.MeshStandardMaterial({
         color: 0x23252b,
@@ -518,6 +536,112 @@ export class RoadToBossLevel {
 
   getFlameSources(): readonly FlameSource[] {
     return this.flameSources;
+  }
+
+  attachGltfProps(assets: LoadedAssets): void {
+    if (this.gltfPropsAttached) return;
+    this.gltfPropsAttached = true;
+
+    const trackProp = (prop: THREE.Group): void => {
+      this.clonedPropGroups.push(prop);
+      prop.traverse((object) => {
+        if (!(object instanceof THREE.Mesh)) return;
+        const material = object.material;
+        if (Array.isArray(material)) {
+          for (let i = 0; i < material.length; i++) {
+            const entry = material[i];
+            if (entry && !this.clonedPropMaterials.includes(entry)) {
+              this.clonedPropMaterials.push(entry);
+            }
+          }
+        } else if (material && !this.clonedPropMaterials.includes(material)) {
+          this.clonedPropMaterials.push(material);
+        }
+      });
+    };
+
+    if (assets.props.gothicStatue) {
+      const statueSpecs: readonly { x: number; y: number; z: number; ry: number }[] = [
+        { x: -5.8, y: 0, z: 2.5, ry: Math.PI * 0.42 },
+        { x: -7.8, y: 0, z: -39, ry: Math.PI * 0.5 },
+        { x: 7.8, y: 0, z: -50, ry: -Math.PI * 0.5 },
+        { x: -7.2, y: 0, z: -96.5, ry: Math.PI * 0.22 },
+        { x: 7.2, y: 0, z: -96.5, ry: -Math.PI * 0.22 },
+      ];
+      for (let i = 0; i < statueSpecs.length; i++) {
+        const spec = statueSpecs[i];
+        if (!spec) continue;
+        const statue = cloneStaticProp(assets.props.gothicStatue, 3.1);
+        statue.name = `GothicStatue_${i + 1}`;
+        statue.position.set(spec.x, spec.y, spec.z);
+        statue.rotation.y = spec.ry;
+        this.group.add(statue);
+        trackProp(statue);
+      }
+    }
+
+    if (assets.props.brassCandleholders) {
+      const candleSpecs: readonly { x: number; z: number; ry: number; phase: number }[] = [
+        { x: -5.0, z: 2.4, ry: 0.35, phase: 9.4 },
+        { x: -7.0, z: -39, ry: -0.4, phase: 10.7 },
+        { x: 7.0, z: -50, ry: 0.5, phase: 12.1 },
+      ];
+      for (let i = 0; i < candleSpecs.length; i++) {
+        const spec = candleSpecs[i];
+        if (!spec) continue;
+        const candles = cloneStaticProp(assets.props.brassCandleholders, 0.55);
+        candles.name = `BrassCandleholders_${i + 1}`;
+        candles.position.set(spec.x, 0, spec.z);
+        candles.rotation.y = spec.ry;
+        this.group.add(candles);
+        trackProp(candles);
+
+        // Small animated glowing flame tongues at the candle tops.
+        const flameY = 0.5;
+        this.addFlameTongue(
+          candles,
+          this.flameConeGeometry,
+          this.flameMaterial,
+          0,
+          flameY,
+          0,
+          0.035,
+          0.13,
+          spec.phase,
+          13.4,
+        );
+        this.addFlameTongue(
+          candles,
+          this.flameConeGeometry,
+          this.flameCoreMaterial,
+          0.09,
+          flameY - 0.04,
+          0.05,
+          0.024,
+          0.09,
+          spec.phase + 1.1,
+          14.3,
+        );
+        this.addFlameTongue(
+          candles,
+          this.flameConeGeometry,
+          this.flameMaterial,
+          -0.08,
+          flameY - 0.02,
+          -0.05,
+          0.028,
+          0.11,
+          spec.phase + 2.2,
+          12.6,
+        );
+
+        this.flameSources.push({
+          position: { x: spec.x, y: 0.55, z: spec.z },
+          baseIntensity: 4.5,
+          phaseOffset: spec.phase,
+        });
+      }
+    }
   }
 
   setFogGateSealed(sealed: boolean): void {
@@ -671,6 +795,14 @@ export class RoadToBossLevel {
       if (material) material.dispose();
     }
     this.ownedMaterials.length = 0;
+    for (let i = 0; i < this.clonedPropGroups.length; i++) {
+      this.clonedPropGroups[i]?.removeFromParent();
+    }
+    this.clonedPropGroups.length = 0;
+    for (let i = 0; i < this.clonedPropMaterials.length; i++) {
+      this.clonedPropMaterials[i]?.dispose();
+    }
+    this.clonedPropMaterials.length = 0;
     this.flameTongues.length = 0;
     this.props.length = 0;
   }
@@ -712,7 +844,8 @@ export class RoadToBossLevel {
   }
 
   private buildFloorAndWalls(): void {
-    const floorMaterial = this.materials.ancientStone;
+    const floorMaterial = this.materials.cobblestoneFloor;
+    const wallMaterial = this.materials.ancientStone;
     const trimMaterial = this.materials.stoneTrim;
 
     const floorSpecs: readonly { w: number; d: number; x: number; z: number }[] = [
@@ -751,7 +884,7 @@ export class RoadToBossLevel {
     const foundation = this.addMesh(
       this.group,
       foundationGeometry,
-      floorMaterial,
+      wallMaterial,
       0,
       -9.35,
       -24.7,
@@ -764,7 +897,6 @@ export class RoadToBossLevel {
     foundation.name = 'CastleCliffFoundation';
 
     // Wall blocks exactly follow the collision AABBs (inner faces match colliders).
-    const wallMaterial = this.materials.ancientStone;
     const aabbs = this.colliders.aabbs;
     for (let i = 0; i < aabbs.length; i++) {
       const box = aabbs[i];
@@ -830,7 +962,8 @@ export class RoadToBossLevel {
     );
     const arenaFloorUvScale = (ARENA_RADIUS * 2) / 2.6;
     scaleGeometryUv(floorGeometry, arenaFloorUvScale, arenaFloorUvScale);
-    const floor = new THREE.Mesh(floorGeometry, this.materials.ancientStone);
+    copyUvToUv1(floorGeometry);
+    const floor = new THREE.Mesh(floorGeometry, this.materials.cobblestoneFloor);
     floor.rotation.x = -Math.PI / 2;
     floor.position.set(0, 0.004, ARENA_CENTER_Z);
     floor.castShadow = false;
@@ -881,6 +1014,7 @@ export class RoadToBossLevel {
     );
     const wallArc = TAU * wallRadius * (thetaLength / TAU);
     scaleGeometryUv(wallGeometry, wallArc / 2.6, 2.6 / 2.6);
+    copyUvToUv1(wallGeometry);
     const wall = new THREE.Mesh(wallGeometry, wallMaterial);
     wall.position.set(0, 1.3, ARENA_CENTER_Z);
     wall.castShadow = true;
@@ -902,6 +1036,7 @@ export class RoadToBossLevel {
     );
     const rimArc = TAU * rimRadius * (thetaLength / TAU);
     scaleGeometryUv(rimGeometry, rimArc / 2.6, 0.22 / 2.6);
+    copyUvToUv1(rimGeometry);
     const rim = new THREE.Mesh(rimGeometry, wallMaterial);
     rim.position.set(0, 2.54, ARENA_CENTER_Z);
     rim.castShadow = true;

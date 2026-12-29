@@ -27,6 +27,7 @@ import { LocalAttackQueue } from '../combat/attackQueue';
 import type { AttackQueueCandidate } from '../combat/attackQueue';
 import { SceneRenderer } from '../graphics/renderer';
 import { VfxPools } from '../graphics/pools';
+import type { LoadedAssets } from '../graphics/assets';
 import {
   clampCameraToWorld,
   isInsideBossArena,
@@ -232,6 +233,7 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
   readonly boss: Boss;
   readonly attackQueue: LocalAttackQueue;
 
+  private readonly loadedAssets: LoadedAssets | null;
   private readonly input: InputManager;
   private readonly sound: SoundEngine;
   private readonly hud: SoulsHud;
@@ -348,8 +350,9 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
     }
   };
 
-  constructor(root: HTMLElement, canvas: HTMLCanvasElement) {
+  constructor(root: HTMLElement, canvas: HTMLCanvasElement, assets?: LoadedAssets | null) {
     this.events = new EventBus();
+    this.loadedAssets = assets ?? null;
 
     const winWidth =
       typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1280;
@@ -359,6 +362,9 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
     this.viewportHeight = winHeight;
 
     this.renderer = new SceneRenderer({ canvas, bloomEnabled: this.settings.bloomEnabled });
+    if (this.loadedAssets) {
+      this.renderer.materials.applyLoadedAssets(this.loadedAssets);
+    }
     this.pools = new VfxPools(this.renderer.textures, this.renderer.scene);
     this.level = new RoadToBossLevel(this.renderer.materials);
     this.player = new Player(
@@ -391,6 +397,33 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
       this.events,
       this.pools,
     );
+
+    if (this.loadedAssets) {
+      const assets = this.loadedAssets;
+      this.level.attachGltfProps(assets);
+      if (assets.models.playerKnight) {
+        this.player.attachGltfModel(assets.models.playerKnight);
+      }
+      for (let i = 0; i < this.enemies.length; i++) {
+        const enemy = this.enemies[i];
+        if (!enemy) continue;
+        if (enemy.archetype === 'fast') {
+          const model = assets.models.skeletonRogue ?? assets.models.skeletonWarrior;
+          if (model) enemy.attachGltfModel(model);
+        } else {
+          const model = assets.models.skeletonWarrior;
+          if (model) {
+            enemy.attachGltfModel(
+              model,
+              enemy.archetype === 'shield' ? assets.props.kiteShield : null,
+            );
+          }
+        }
+      }
+      if (assets.models.bossOverseer) {
+        this.boss.attachGltfModel(assets.models.bossOverseer);
+      }
+    }
 
     this.sound = new SoundEngine();
     this.sound.setMasterVolume(this.settings.masterVolume);
@@ -481,6 +514,7 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
     this.hud.dispose();
     this.overlays.dispose();
     this.renderer.dispose();
+    this.loadedAssets?.dispose();
   }
 
   // ---------------------------------------------------------------------------

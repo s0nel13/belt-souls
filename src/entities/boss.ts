@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BOSS_CONSTANTS, clamp, clampDelta, normalizeAngle } from '../core/constants';
 import type {
   Vec3,
@@ -162,6 +163,10 @@ export class Boss {
   getLockOnTarget(): LockOnTarget {
     this.lockOnTarget.isAlive = this.isAlive();
     return this.lockOnTarget;
+  }
+
+  attachGltfModel(gltf: GLTF): void {
+    this.rig.attachGltfModel(gltf);
   }
 
   // ---------------------------------------------------------------------------
