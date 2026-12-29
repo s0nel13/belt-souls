@@ -401,23 +401,17 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
     if (this.loadedAssets) {
       const assets = this.loadedAssets;
       this.level.attachGltfProps(assets);
-      if (assets.models.playerKnight) {
-        this.player.attachGltfModel(assets.models.playerKnight);
+      if (assets.models.paladinKnight) {
+        this.player.attachGltfModel(assets.models.paladinKnight);
       }
       for (let i = 0; i < this.enemies.length; i++) {
         const enemy = this.enemies[i];
         if (!enemy) continue;
-        if (enemy.archetype === 'fast') {
-          const model = assets.models.skeletonRogue ?? assets.models.skeletonWarrior;
-          if (model) enemy.attachGltfModel(model);
-        } else {
-          const model = assets.models.skeletonWarrior;
-          if (model) {
-            enemy.attachGltfModel(
-              model,
-              enemy.archetype === 'shield' ? assets.props.kiteShield : null,
-            );
-          }
+        if (assets.models.paladinKnight) {
+          enemy.attachGltfModel(
+            assets.models.paladinKnight,
+            enemy.archetype === 'shield' ? assets.props.kiteShield : null,
+          );
         }
       }
       if (assets.models.bossOverseer) {

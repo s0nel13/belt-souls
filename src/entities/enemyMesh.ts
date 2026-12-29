@@ -33,18 +33,41 @@ const DEFAULT_HEIGHTS: Readonly<Record<EnemyArchetype, number>> = Object.freeze(
 
 const GLTF_HEIGHTS: Readonly<Record<EnemyArchetype, number>> = Object.freeze({
   guard: 1.85,
-  fast: 1.75,
-  shield: 1.95,
+  fast: 1.74,
+  shield: 1.96,
   elite: 2.22,
+});
+
+const GLTF_XZ_SCALES: Readonly<Record<EnemyArchetype, number>> = Object.freeze({
+  guard: 1.0,
+  fast: 0.9,
+  shield: 1.08,
+  elite: 1.12,
 });
 
 const GLTF_MATERIAL_TWEAKS: Readonly<
   Record<EnemyArchetype, CharacterMaterialTweaks | undefined>
 > = Object.freeze({
-  guard: undefined,
-  fast: Object.freeze({ colorTint: 0x888c96 }),
-  shield: undefined,
-  elite: Object.freeze({ colorTint: 0x8b8e99, metalnessMax: 0.78 }),
+  guard: Object.freeze({
+    colorTint: 0x7d716a,
+    metalnessMax: 0.68,
+    roughnessMin: 0.5,
+  }),
+  fast: Object.freeze({
+    colorTint: 0x454a54,
+    metalnessMax: 0.7,
+    roughnessMin: 0.46,
+  }),
+  shield: Object.freeze({
+    colorTint: 0x5c636e,
+    metalnessMax: 0.72,
+    roughnessMin: 0.46,
+  }),
+  elite: Object.freeze({
+    colorTint: 0x35353c,
+    metalnessMax: 0.78,
+    roughnessMin: 0.4,
+  }),
 });
 
 function ease01(value: number): number {
@@ -112,7 +135,11 @@ export class EnemyMeshRig {
   private gltfActionKey = '';
   private readonly gltfFlashTargets: FlashTarget[] = [];
   private readonly gltfPropMaterials: THREE.Material[] = [];
+  private readonly gltfExtraMaterials: THREE.Material[] = [];
+  private readonly gltfExtraGeometries: THREE.BufferGeometry[] = [];
+  private readonly gltfCapePivots: THREE.Group[] = [];
   private readonly scratchScale = new THREE.Vector3();
+  private readonly materials: MaterialLibrary;
 
   private readonly hasShield: boolean;
   private readonly isElite: boolean;
@@ -127,6 +154,7 @@ export class EnemyMeshRig {
 
   constructor(archetype: EnemyArchetype, materials: MaterialLibrary, height?: number) {
     this.archetype = archetype;
+    this.materials = materials;
     this.hasShield = archetype === 'shield';
     this.isElite = archetype === 'elite';
     this.isFast = archetype === 'fast';
@@ -192,6 +220,8 @@ export class EnemyMeshRig {
     this.proceduralRoot.visible = false;
     rig.root.position.set(0, 0, 0);
     rig.root.rotation.set(0, 0, 0);
+    const scaleXZ = GLTF_XZ_SCALES[this.archetype];
+    rig.root.scale.set(scaleXZ, 1, scaleXZ);
     this.group.add(rig.root);
 
     rig.model.traverse((object) => {
@@ -201,34 +231,38 @@ export class EnemyMeshRig {
     });
 
     const socketR = this.createGltfSocket(rig, [
+      'mixamorig:RightHand',
+      'mixamorigRightHand',
+      'RightHand',
+      'DEF-hand.R',
+      'hand.R',
+      'handR',
       'handslot.r',
       'handslotr',
-      'hand.r',
-      'handr',
-      'RightHand',
     ]);
     socketR.add(this.weaponGroup);
-    // Reset the procedural handR transform (rotation.x = PI). handslot.r axes:
-    // +X = -X, +Y = forward (+Z), +Z = up (+Y). Weapons are modelled along +Y,
-    // so identity rotation points the blade forward out of the fist.
-    this.weaponGroup.position.set(0, 0.04, 0);
-    this.weaponGroup.rotation.set(0, 0, 0);
+    // Verified paladin RightHand axes: +X = forward (+Z), +Y = along fingers
+    // (-X), +Z = down (-Y). Rotation Z = -PI/2 maps weapon +Y forward out of fist.
+    this.weaponGroup.position.set(0.02, 0.09, 0.02);
+    this.weaponGroup.rotation.set(0, 0, -Math.PI * 0.5);
     this.fitGltfSocketToWorldScale(socketR);
 
     if (this.hasShield || this.isFast) {
       const socketL = this.createGltfSocket(rig, [
+        'mixamorig:LeftHand',
+        'mixamorigLeftHand',
+        'LeftHand',
+        'DEF-hand.L',
+        'hand.L',
+        'handL',
         'handslot.l',
         'handslotl',
-        'hand.l',
-        'handl',
-        'LeftHand',
       ]);
       if (this.hasShield && shieldGltf) {
         const shield = cloneStaticProp(shieldGltf, GLTF_SHIELD_HEIGHT);
         shield.name = 'GltfKiteShield';
-        // handslot.l: +Y = forward, +Z = up; stand the kite shield upright.
-        shield.position.set(0, 0.08, 0.02);
-        shield.rotation.set(Math.PI * 0.5, 0, 0);
+        shield.position.set(0, 0.06, 0.02);
+        shield.rotation.set(-Math.PI * 0.5, 0, -Math.PI * 0.35);
         socketL.add(shield);
         shield.traverse((object) => {
           if (!(object instanceof THREE.Mesh)) return;
@@ -245,16 +279,138 @@ export class EnemyMeshRig {
           if (this.flashActive) object.material = this.flashMaterial;
         });
         this.offhandGroup.visible = false;
+      } else if (this.hasShield) {
+        socketL.add(this.offhandGroup);
+        this.offhandGroup.position.set(0, 0.06, 0.02);
+        this.offhandGroup.rotation.set(-Math.PI * 0.5, 0, -Math.PI * 0.35);
       } else {
         socketL.add(this.offhandGroup);
+        // LeftHand mirrors the right: +Z rotation points offhand blade forward.
+        this.offhandGroup.position.set(-0.02, 0.09, 0.02);
+        this.offhandGroup.rotation.set(0, 0, Math.PI * 0.5);
       }
       this.fitGltfSocketToWorldScale(socketL);
     }
 
+    this.attachGltfArchetypeDetails(rig);
+
     this.gltfAction = null;
     this.gltfActionKey = '';
-    this.updateGltfPose('IDLE', 0, false, 0);
+    this.updateGltfPose('IDLE', 0, 0);
     this.group.updateMatrixWorld(true);
+  }
+
+  private attachGltfArchetypeDetails(rig: RiggedCharacterInstance): void {
+    if (this.isFast) {
+      const spineSocket = this.createGltfDecorSocket(rig, ['mixamorig:Spine2', 'Spine2']);
+      if (spineSocket) {
+        this.buildGltfCape(
+          spineSocket,
+          this.materials.cloakCharcoal,
+          this.materials.cloakCharcoal,
+          3,
+          0.22,
+          0.26,
+          0.26,
+        );
+      }
+      return;
+    }
+
+    if (this.isElite) {
+      const headSocket = this.createGltfDecorSocket(rig, ['mixamorig:Head', 'Head']);
+      if (headSocket) {
+        for (let side = -1; side <= 1; side += 2) {
+          const eye = new THREE.Mesh(
+            new THREE.SphereGeometry(0.018, 8, 6),
+            this.materials.eyeGlow,
+          );
+          eye.name = `gltfEliteEye${side}`;
+          eye.position.set(side * 0.036, 0.05, 0.11);
+          eye.scale.set(1.5, 0.55, 0.42);
+          eye.castShadow = false;
+          eye.receiveShadow = false;
+          eye.frustumCulled = false;
+          headSocket.add(eye);
+          this.gltfExtraGeometries.push(eye.geometry);
+          this.gltfFlashTargets.push({ mesh: eye, original: eye.material });
+          if (this.flashActive) eye.material = this.flashMaterial;
+        }
+      }
+      const spineSocket = this.createGltfDecorSocket(rig, ['mixamorig:Spine2', 'Spine2']);
+      if (spineSocket) {
+        this.buildGltfCape(
+          spineSocket,
+          this.materials.cloakBurgundy,
+          this.materials.cloakCharcoal,
+          4,
+          0.28,
+          0.32,
+          0.29,
+        );
+      }
+    }
+  }
+
+  private createGltfDecorSocket(
+    rig: RiggedCharacterInstance,
+    candidates: readonly string[],
+  ): THREE.Group | null {
+    const bone = rig.findBone(candidates);
+    if (!bone) return null;
+    const socket = new THREE.Group();
+    socket.name = 'GltfDecorSocket';
+    bone.add(socket);
+    this.fitGltfSocketToWorldScale(socket);
+    return socket;
+  }
+
+  private buildGltfCape(
+    socket: THREE.Group,
+    topMaterial: THREE.Material,
+    bottomMaterial: THREE.Material,
+    segments: number,
+    baseTopRadius: number,
+    baseBottomRadius: number,
+    segmentHeight: number,
+  ): void {
+    const cloakRoot = new THREE.Group();
+    cloakRoot.name = 'gltfCapeRoot';
+    cloakRoot.position.set(0, 0.14, -0.17);
+    socket.add(cloakRoot);
+    let parent: THREE.Object3D = cloakRoot;
+    const span = Math.PI * (this.isFast ? 0.8 : 0.9);
+    for (let i = 0; i < segments; i++) {
+      const pivot = new THREE.Group();
+      pivot.name = `gltfCapePivot${i}`;
+      if (i > 0) pivot.position.set(0, -segmentHeight + 0.02, -0.018);
+      parent.add(pivot);
+      const topR = baseTopRadius + i * 0.02;
+      const bottomR = baseBottomRadius + i * 0.025;
+      const geometry = new THREE.CylinderGeometry(
+        topR,
+        bottomR,
+        segmentHeight,
+        10,
+        1,
+        true,
+        Math.PI - span * 0.5,
+        span,
+      );
+      const material = i === segments - 1 ? bottomMaterial : topMaterial;
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.name = `gltfCapeSegment${i}`;
+      mesh.position.set(0, -segmentHeight * 0.5, 0);
+      mesh.castShadow = true;
+      mesh.receiveShadow = false;
+      mesh.frustumCulled = false;
+      pivot.add(mesh);
+      this.gltfExtraGeometries.push(geometry);
+      this.gltfFlashTargets.push({ mesh, original: material });
+      if (this.flashActive) mesh.material = this.flashMaterial;
+      this.gltfCapePivots.push(pivot);
+      parent = pivot;
+    }
   }
 
   private setFlashActive(active: boolean): void {
@@ -592,6 +748,16 @@ export class EnemyMeshRig {
       pivot.rotation.x = 0.05 + sway;
     }
 
+    for (let i = 0; i < this.gltfCapePivots.length; i++) {
+      const pivot = this.gltfCapePivots[i];
+      if (!pivot) continue;
+      const sway =
+        Math.sin(this.animTime * 2.3 + i * 0.55) * 0.05 +
+        wp * 0.16 +
+        (state === 'ACTIVE' ? 0.12 : 0);
+      pivot.rotation.x = 0.05 + sway;
+    }
+
     this.fallPivot.rotation.x = fallRotX;
     this.fallPivot.position.y = fallY;
     this.bodyRoot.position.y = -0.92 + bodyBob;
@@ -618,13 +784,14 @@ export class EnemyMeshRig {
       this.weaponGroup.rotation.z = Math.sin(this.animTime * 1.5) * 0.02;
     }
 
-    this.updateGltfPose(state, p, shieldRaised, step);
+    this.updateGltfPose(state, p, step);
   }
 
   // ---------------------------------------------------------------------------
   // Rigged GLTF animation + helpers
   // ---------------------------------------------------------------------------
   private disposeGltf(): void {
+    if (this.flashActive) this.setFlashActive(false);
     if (this.gltfRig) {
       this.gltfRig.dispose();
       this.gltfRig = null;
@@ -637,6 +804,32 @@ export class EnemyMeshRig {
       if (material) material.dispose();
     }
     this.gltfPropMaterials.length = 0;
+    for (let i = 0; i < this.gltfExtraMaterials.length; i++) {
+      const material = this.gltfExtraMaterials[i];
+      if (material) material.dispose();
+    }
+    this.gltfExtraMaterials.length = 0;
+    for (let i = 0; i < this.gltfExtraGeometries.length; i++) {
+      const geometry = this.gltfExtraGeometries[i];
+      if (geometry) geometry.dispose();
+    }
+    this.gltfExtraGeometries.length = 0;
+    this.gltfCapePivots.length = 0;
+
+    // Restore procedural weapon/offhand transforms for fallback rendering.
+    if (this.weaponGroup.parent !== this.handR) {
+      this.weaponGroup.removeFromParent();
+      this.handR.add(this.weaponGroup);
+    }
+    this.weaponGroup.position.set(0, -0.03, 0.03);
+    this.weaponGroup.rotation.set(Math.PI, 0, 0);
+
+    if (this.offhandGroup.parent !== this.handL) {
+      this.offhandGroup.removeFromParent();
+      this.handL.add(this.offhandGroup);
+    }
+    this.offhandGroup.position.set(0, -0.03, 0.03);
+    this.offhandGroup.rotation.set(this.isFast ? Math.PI : 0, 0, 0);
     this.offhandGroup.visible = true;
   }
 
@@ -667,12 +860,7 @@ export class EnemyMeshRig {
     socket.scale.set(sx, sy, sz);
   }
 
-  private updateGltfPose(
-    state: EnemyFSMState,
-    p: number,
-    shieldRaised: boolean,
-    step: number,
-  ): void {
+  private updateGltfPose(state: EnemyFSMState, p: number, step: number): void {
     const rig = this.gltfRig;
     if (!rig) return;
 
@@ -689,22 +877,12 @@ export class EnemyMeshRig {
         key = 'IDLE';
         break;
       case 'CHASE':
-        if (this.hasShield && shieldRaised) {
-          candidates = ['Blocking', 'Walking_A'];
-          key = 'CHASE_BLOCK';
-        } else if (this.isFast) {
-          candidates = ['Running_A', 'Walking_A'];
-          key = 'CHASE';
-        } else {
-          candidates = ['Walking_A', 'Running_A'];
-          key = 'CHASE';
-        }
+        candidates = this.isFast ? ['Run', 'Walk'] : ['Walk', 'Run'];
+        key = 'CHASE';
         break;
       case 'WINDUP':
       case 'ACTIVE':
-        candidates = this.isElite
-          ? ['2H_Melee_Attack_Chop', '2H_Melee_Attack_Slice']
-          : ['1H_Melee_Attack_Slice_Horizontal', '1H_Melee_Attack_Chop'];
+        candidates = ['Attack_Slash'];
         loop = false;
         clampAtEnd = true;
         key = 'ATTACK';
@@ -715,13 +893,13 @@ export class EnemyMeshRig {
         key = 'RECOVERY';
         break;
       case 'STAGGERED':
-        candidates = ['Hit_A', 'Hit_B'];
+        candidates = ['Hit_Heavy', 'Hit_Light'];
         loop = false;
         clampAtEnd = true;
         key = 'STAGGERED';
         break;
       case 'DEAD':
-        candidates = ['Death_A', 'Death_B'];
+        candidates = ['Death'];
         loop = false;
         clampAtEnd = true;
         key = 'DEAD';
@@ -778,7 +956,19 @@ export class EnemyMeshRig {
       return;
     }
     const next = rig.mixer.clipAction(clip);
-    if (prev === next) return;
+    if (prev === next) {
+      if (!loop) {
+        next.reset();
+        next.enabled = true;
+        next.setEffectiveWeight(1);
+        next.setLoop(THREE.LoopOnce, 1);
+        next.clampWhenFinished = clampAtEnd;
+        next.timeScale = 1;
+        next.paused = false;
+        next.play();
+      }
+      return;
+    }
 
     next.reset();
     next.enabled = true;

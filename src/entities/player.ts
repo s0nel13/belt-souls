@@ -135,6 +135,7 @@ export class Player {
   private readonly legR = new THREE.Group();
   private readonly kneeL = new THREE.Group();
   private readonly kneeR = new THREE.Group();
+  private readonly cloakRoot = new THREE.Group();
   private readonly cloakPivots: THREE.Group[] = [];
   private readonly swordGroup = new THREE.Group();
   private readonly hammerGroup = new THREE.Group();
@@ -159,6 +160,7 @@ export class Player {
 
   // Optional rigged GLTF character (procedural knight remains the fallback).
   private gltfRig: RiggedCharacterInstance | null = null;
+  private gltfRollPivot: THREE.Group | null = null;
   private gltfAction: THREE.AnimationAction | null = null;
   private gltfActionKey = '';
   private gltfOneShotSeq = 0;
@@ -379,6 +381,7 @@ export class Player {
     this.trail.setActive(false);
     this.trail.clear();
     this.resetBloodTint();
+    if (this.gltfRollPivot) this.gltfRollPivot.rotation.x = 0;
     this.resetGltfAnimation();
     this.updateVisuals(0, false, 0, false);
     this.updateWeaponVisibility();
@@ -711,36 +714,35 @@ export class Player {
    * hitboxes keep reading live world-space anchor positions.
    */
   attachGltfModel(gltf: GLTF): void {
-    if (this.gltfRig) {
-      this.gltfRig.dispose();
-      this.gltfRig = null;
-      this.gltfAction = null;
-      this.gltfActionKey = '';
-    }
+    this.disposeGltfRig();
 
     const rig = cloneRiggedCharacter(gltf, GLTF_PLAYER_HEIGHT, {
+      colorTint: 0xaab0ba,
       metalnessMax: 0.72,
       roughnessMin: 0.42,
       envMapIntensity: 0.52,
     });
     this.gltfRig = rig;
     this.bodyRoot.visible = false;
-    rig.root.position.set(0, 0, 0);
+
+    // Inner somersault pivot around hip height; resets to 0 outside ROLL.
+    const rollPivot = new THREE.Group();
+    rollPivot.name = 'GltfRollPivot';
+    rollPivot.position.set(0, 0.85, 0);
+    rig.root.position.set(0, -0.85, 0);
     rig.root.rotation.set(0, 0, 0);
-    this.group.add(rig.root);
+    rollPivot.add(rig.root);
+    this.group.add(rollPivot);
+    this.gltfRollPivot = rollPivot;
 
     const handBone = rig.findBone([
-      'DEF-hand.R',
-      'DEF-handR',
-      'hand.R',
-      'handR',
+      'mixamorig:RightHand',
+      'mixamorigRightHand',
       'RightHand',
-      'handslot.r',
-      'handslotr',
+      'DEF-hand.R',
     ]);
     const socket = new THREE.Group();
     socket.name = 'GltfWeaponSocket';
-    const socketParent: THREE.Object3D = handBone ?? rig.root;
     if (handBone) {
       handBone.add(socket);
     } else {
@@ -749,21 +751,30 @@ export class Player {
     }
     socket.add(this.swordGroup, this.hammerGroup);
 
-    // Reparented procedural weapons still carry their old handR transforms
-    // (rotation.x = PI pointed the blade straight down). Align them with the
-    // verified DEF-hand.R bone axes: +X = up, +Y = along fingers, +Z = forward.
-    // Anchors stay parented inside swordGroup/hammerGroup for ribbon trails.
-    this.swordGroup.position.set(0, 0.08, 0.02);
-    this.swordGroup.rotation.set(Math.PI * 0.5, 0, -Math.PI * 0.06);
-    this.hammerGroup.position.set(0, 0.08, 0.02);
-    this.hammerGroup.rotation.set(Math.PI * 0.5, 0, -Math.PI * 0.06);
+    // Verified paladin RightHand axes: +X = forward (+Z), +Y = along fingers (-X),
+    // +Z = down (-Y). Rotation Z = -PI/2 maps weapon +Y (blade) onto +X forward.
+    this.swordGroup.position.set(0.02, 0.09, 0.02);
+    this.swordGroup.rotation.set(0, 0, -Math.PI * 0.5);
+    this.hammerGroup.position.set(0.02, 0.09, 0.02);
+    this.hammerGroup.rotation.set(0, 0, -Math.PI * 0.5);
+    this.fitGltfSocketScale(socket);
 
-    this.group.updateMatrixWorld(true);
-    this.v3Base.setFromMatrixScale(socketParent.matrixWorld);
-    const sx = Math.abs(this.v3Base.x) > 1e-5 ? 1 / this.v3Base.x : 1;
-    const sy = Math.abs(this.v3Base.y) > 1e-5 ? 1 / this.v3Base.y : 1;
-    const sz = Math.abs(this.v3Base.z) > 1e-5 ? 1 / this.v3Base.z : 1;
-    socket.scale.set(sx, sy, sz);
+    // Counter-scaled socket on the upper spine carries the procedural
+    // 4-segment burgundy cloak out of the hidden procedural body.
+    const spineBone = rig.findBone(['mixamorig:Spine2', 'Spine2']);
+    const cloakSocket = new THREE.Group();
+    cloakSocket.name = 'GltfCloakSocket';
+    if (spineBone) {
+      spineBone.add(cloakSocket);
+    } else {
+      rig.root.add(cloakSocket);
+    }
+    this.fitGltfSocketScale(cloakSocket);
+    this.cloakRoot.removeFromParent();
+    cloakSocket.add(this.cloakRoot);
+    this.cloakRoot.position.set(0, spineBone ? 0.14 : 1.35, -0.17);
+    this.cloakRoot.rotation.set(0, 0, 0);
+    this.cloakRoot.scale.set(1, 1, 1);
 
     this.gltfAction = null;
     this.gltfActionKey = '';
@@ -772,15 +783,41 @@ export class Player {
     this.group.updateMatrixWorld(true);
   }
 
-  dispose(): void {
-    if (this.group.parent) this.group.parent.remove(this.group);
-    this.trail.dispose();
+  private fitGltfSocketScale(socket: THREE.Group): void {
+    const parent = socket.parent;
+    if (!parent) return;
+    this.group.updateMatrixWorld(true);
+    this.v3Base.setFromMatrixScale(parent.matrixWorld);
+    const sx = Math.abs(this.v3Base.x) > 1e-5 ? 1 / this.v3Base.x : 1;
+    const sy = Math.abs(this.v3Base.y) > 1e-5 ? 1 / this.v3Base.y : 1;
+    const sz = Math.abs(this.v3Base.z) > 1e-5 ? 1 / this.v3Base.z : 1;
+    socket.scale.set(sx, sy, sz);
+  }
+
+  private disposeGltfRig(): void {
     if (this.gltfRig) {
       this.gltfRig.dispose();
       this.gltfRig = null;
     }
+    if (this.gltfRollPivot) {
+      this.gltfRollPivot.removeFromParent();
+      this.gltfRollPivot = null;
+    }
     this.gltfAction = null;
     this.gltfActionKey = '';
+    if (this.cloakRoot.parent !== this.torsoPivot) {
+      this.cloakRoot.removeFromParent();
+      this.torsoPivot.add(this.cloakRoot);
+    }
+    this.cloakRoot.position.set(0, 0.45, -0.17);
+    this.cloakRoot.rotation.set(0, 0, 0);
+    this.cloakRoot.scale.set(1, 1, 1);
+  }
+
+  dispose(): void {
+    if (this.group.parent) this.group.parent.remove(this.group);
+    this.trail.dispose();
+    this.disposeGltfRig();
     for (let i = 0; i < this.ownedGeometries.length; i++) {
       const geometry = this.ownedGeometries[i];
       if (geometry) geometry.dispose();
@@ -1413,11 +1450,10 @@ export class Player {
     footR.rotation.x = HALF_PI;
 
     // 4-segment hinged cloak.
-    const cloakRoot = new THREE.Group();
-    cloakRoot.name = 'cloakRoot';
-    cloakRoot.position.set(0, 0.45, -0.17);
-    this.torsoPivot.add(cloakRoot);
-    let cloakParent: THREE.Object3D = cloakRoot;
+    this.cloakRoot.name = 'cloakRoot';
+    this.cloakRoot.position.set(0, 0.45, -0.17);
+    this.torsoPivot.add(this.cloakRoot);
+    let cloakParent: THREE.Object3D = this.cloakRoot;
     const span = Math.PI * 0.86;
     for (let i = 0; i < 4; i++) {
       const pivot = new THREE.Group();
@@ -1612,6 +1648,7 @@ export class Player {
   // Rigged GLTF animation
   // ---------------------------------------------------------------------------
   private resetGltfAnimation(): void {
+    if (this.gltfRollPivot) this.gltfRollPivot.rotation.x = 0;
     if (!this.gltfRig) return;
     this.gltfRig.mixer.stopAllAction();
     this.gltfRig.mixer.setTime(0);
@@ -1632,16 +1669,16 @@ export class Player {
 
     switch (state) {
       case 'IDLE':
-        candidates = ['Sword_Idle', 'Idle_Loop'];
+        candidates = ['Idle_Combat', 'Idle'];
         break;
       case 'MOVE':
-        candidates = ['Jog_Fwd_Loop', 'Walk_Loop'];
+        candidates = ['Walk', 'Run'];
         break;
       case 'SPRINT':
-        candidates = ['Sprint_Loop', 'Jog_Fwd_Loop'];
+        candidates = ['Run', 'Walk'];
         break;
       case 'ROLL':
-        candidates = ['Roll'];
+        candidates = ['Jump'];
         loop = false;
         targetDurationSec = PLAYER_CONSTANTS.ROLL_TOTAL_SEC;
         clampAtEnd = true;
@@ -1651,7 +1688,7 @@ export class Player {
       case 'ATTACK_HEAVY': {
         const def = this.attackDef;
         const total = def.windupSec + def.activeSec + def.recoverySec;
-        candidates = ['Sword_Attack', 'Punch_Cross'];
+        candidates = ['Attack_Slash'];
         loop = false;
         targetDurationSec = total > 0.01 ? total : 0.5;
         clampAtEnd = true;
@@ -1659,32 +1696,42 @@ export class Player {
         break;
       }
       case 'HEAL':
-        candidates = ['Interact', 'PickUp_Table'];
+        candidates = ['Cast', 'Idle'];
         loop = false;
         targetDurationSec = PLAYER_CONSTANTS.ESTUS_DURATION_SEC;
         clampAtEnd = true;
         key = `HEAL:${this.gltfOneShotSeq}`;
         break;
       case 'STAGGERED':
-        candidates = ['Hit_Chest'];
+        candidates = ['Hit_Heavy', 'Hit_Light'];
         loop = false;
         clampAtEnd = true;
         key = `STAGGERED:${this.gltfOneShotSeq}`;
         break;
       case 'DEAD':
-        candidates = ['Death01'];
+        candidates = ['Death'];
         loop = false;
         clampAtEnd = true;
         key = 'DEAD';
         break;
       default:
-        candidates = ['Sword_Idle', 'Idle_Loop'];
+        candidates = ['Idle_Combat', 'Idle'];
         break;
     }
 
     if (key !== this.gltfActionKey) {
       this.startGltfAction(rig, candidates, key, loop, targetDurationSec, clampAtEnd);
     }
+
+    if (this.gltfRollPivot) {
+      if (state === 'ROLL') {
+        const p = clamp(this.stateElapsed / PLAYER_CONSTANTS.ROLL_TOTAL_SEC, 0, 1);
+        this.gltfRollPivot.rotation.x = ease01(p) * TWO_PI;
+      } else {
+        this.gltfRollPivot.rotation.x = 0;
+      }
+    }
+
     rig.mixer.update(step);
   }
 
@@ -1755,7 +1802,9 @@ export class Player {
   // ---------------------------------------------------------------------------
   private updateVisuals(step: number, moving: boolean, speed: number, sprinting: boolean): void {
     if (this.gltfRig) {
+      this.animTime += step;
       this.updateGltfAnimation(step);
+      this.updateCloak(step, this.state, speed, this.state === 'ROLL' ? 1 : 0);
       return;
     }
 
@@ -1964,6 +2013,15 @@ export class Player {
     this.estusFlask.visible = flaskVisible;
 
     // Hinged cloak: speed-driven sway + sinusoidal ripple, tucked during roll.
+    this.updateCloak(step, state, speed, tuckTarget);
+  }
+
+  private updateCloak(
+    step: number,
+    state: PlayerActionState,
+    speed: number,
+    tuckTarget: number,
+  ): void {
     const speedFrac = clamp(speed / PLAYER_CONSTANTS.SPRINT_SPEED, 0, 1);
     const targetSway =
       0.12 +

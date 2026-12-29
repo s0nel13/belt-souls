@@ -23,10 +23,8 @@ export interface LoadedAssets {
     readonly rustyMetal: PbrTextureSet;
   };
   readonly models: {
-    readonly playerKnight: GLTF | null;
+    readonly paladinKnight: GLTF | null;
     readonly bossOverseer: GLTF | null;
-    readonly skeletonWarrior: GLTF | null;
-    readonly skeletonRogue: GLTF | null;
   };
   readonly props: {
     readonly gothicStatue: GLTF | null;
@@ -55,7 +53,7 @@ export interface CharacterMaterialTweaks {
 
 type TextureKey = 'cobblestone' | 'castleBrick' | 'rustyMetal';
 type TextureSlot = keyof PbrTextureSet;
-type ModelKey = 'playerKnight' | 'bossOverseer' | 'skeletonWarrior' | 'skeletonRogue';
+type ModelKey = 'paladinKnight' | 'bossOverseer';
 type PropKey = 'gothicStatue' | 'brassCandleholders' | 'kiteShield';
 
 const TEXTURE_KEYS: readonly TextureKey[] = ['cobblestone', 'castleBrick', 'rustyMetal'];
@@ -66,10 +64,8 @@ const TEXTURE_DIRS: Readonly<Record<TextureKey, string>> = {
   rustyMetal: 'rusty_metal',
 };
 const MODEL_SPECS: ReadonlyArray<{ readonly key: ModelKey; readonly url: string }> = [
-  { key: 'playerKnight', url: './assets/models/player_knight.glb' },
+  { key: 'paladinKnight', url: './assets/models/paladin_knight.glb' },
   { key: 'bossOverseer', url: './assets/models/boss_overseer.glb' },
-  { key: 'skeletonWarrior', url: './assets/models/skeleton_warrior.glb' },
-  { key: 'skeletonRogue', url: './assets/models/skeleton_rogue.glb' },
 ];
 const PROP_SPECS: ReadonlyArray<{ readonly key: PropKey; readonly url: string }> = [
   { key: 'gothicStatue', url: './assets/props/gothic_statue/gothic_statue_1k.gltf' },
@@ -245,10 +241,8 @@ export async function loadGameAssets(
     rustyMetal: { diffuse: null, normal: null, roughness: null, ao: null },
   };
   const rawModels: Record<ModelKey, GLTF | null> = {
-    playerKnight: null,
+    paladinKnight: null,
     bossOverseer: null,
-    skeletonWarrior: null,
-    skeletonRogue: null,
   };
   const rawProps: Record<PropKey, GLTF | null> = {
     gothicStatue: null,
@@ -346,10 +340,8 @@ export async function loadGameAssets(
       rustyMetal: toSet('rustyMetal'),
     },
     models: {
-      playerKnight: rawModels.playerKnight,
+      paladinKnight: rawModels.paladinKnight,
       bossOverseer: rawModels.bossOverseer,
-      skeletonWarrior: rawModels.skeletonWarrior,
-      skeletonRogue: rawModels.skeletonRogue,
     },
     props: {
       gothicStatue: rawProps.gothicStatue,
@@ -409,10 +401,8 @@ export async function loadGameAssets(
         });
       };
 
-      disposeScene(assets.models.playerKnight);
+      disposeScene(assets.models.paladinKnight);
       disposeScene(assets.models.bossOverseer);
-      disposeScene(assets.models.skeletonWarrior);
-      disposeScene(assets.models.skeletonRogue);
       disposeScene(assets.props.gothicStatue);
       disposeScene(assets.props.brassCandleholders);
       disposeScene(assets.props.kiteShield);
