@@ -1,68 +1,80 @@
+import { Game } from './core/game';
+
 const WEBGL_UNAVAILABLE_MESSAGE =
   'Не удалось запустить игру: ваш браузер не поддерживает WebGL2. Обновите браузер или включите аппаратное ускорение.';
+const INIT_FAILURE_MESSAGE =
+  'Не удалось запустить игру: произошла ошибка инициализации сцены. Попробуйте обновить страницу.';
 
-export interface BootstrapHandle {
-  readonly root: HTMLElement;
-  readonly canvas: HTMLCanvasElement;
-  readonly gl: WebGL2RenderingContext;
-}
-
+/**
+ * Probe WebGL2 on a temporary offscreen canvas and release the probe context
+ * before the real <canvas> is created, so THREE.WebGLRenderer always receives
+ * a fresh untouched canvas.
+ */
 function supportsWebGL2(): boolean {
-  const probe = document.createElement('canvas');
-  const context = probe.getContext('webgl2');
-  if (!context) {
+  try {
+    const probe = document.createElement('canvas');
+    probe.width = 1;
+    probe.height = 1;
+    const context = probe.getContext('webgl2');
+    if (!context) {
+      return false;
+    }
+    const loseContext = context.getExtension('WEBGL_lose_context');
+    if (loseContext) {
+      loseContext.loseContext();
+    }
+    return true;
+  } catch {
     return false;
   }
-  const loseContext = context.getExtension('WEBGL_lose_context');
-  if (loseContext) {
-    loseContext.loseContext();
-  }
-  return true;
 }
 
-function showWebGLFallback(root: HTMLElement): void {
+function showFallback(root: HTMLElement, message: string): void {
   root.replaceChildren();
-  const message = document.createElement('p');
-  message.className = 'webgl-fallback';
-  message.setAttribute('role', 'alert');
-  message.textContent = WEBGL_UNAVAILABLE_MESSAGE;
-  root.append(message);
+  const paragraph = document.createElement('p');
+  paragraph.className = 'webgl-fallback';
+  paragraph.setAttribute('role', 'alert');
+  paragraph.textContent = message;
+  root.append(paragraph);
 }
 
-export function bootstrap(): BootstrapHandle | null {
+export function bootstrap(): Game | null {
   const root = document.getElementById('app');
   if (!root) {
-    throw new Error('Не найден корневой элемент #app.');
+    return null;
   }
 
   if (!supportsWebGL2()) {
-    showWebGLFallback(root);
+    showFallback(root, WEBGL_UNAVAILABLE_MESSAGE);
     return null;
   }
 
   const canvas = document.createElement('canvas');
   canvas.id = 'game-canvas';
   canvas.setAttribute('aria-label', 'Игровая сцена');
-
-  const gl = canvas.getContext('webgl2', {
-    antialias: true,
-    alpha: false,
-    powerPreference: 'high-performance',
-  });
-
-  if (!gl) {
-    showWebGLFallback(root);
-    return null;
-  }
-
   root.replaceChildren(canvas);
 
-  // Upcoming Game module will take ownership of this canvas and its WebGL2 context.
-  return { root, canvas, gl };
+  try {
+    const game = new Game(root, canvas);
+    game.start();
+    return game;
+  } catch (error) {
+    console.error('Ошибка инициализации игры:', error);
+    showFallback(root, INIT_FAILURE_MESSAGE);
+    return null;
+  }
 }
 
-const app = bootstrap();
-if (app) {
-  app.gl.clearColor(0.035, 0.047, 0.071, 1);
-  app.gl.clear(app.gl.COLOR_BUFFER_BIT);
+let activeGame: Game | null = null;
+
+if (typeof document !== 'undefined') {
+  activeGame = bootstrap();
+  if (activeGame) {
+    window.addEventListener('beforeunload', () => {
+      if (activeGame) {
+        activeGame.dispose();
+        activeGame = null;
+      }
+    });
+  }
 }
