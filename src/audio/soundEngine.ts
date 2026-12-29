@@ -1341,66 +1341,83 @@ export class SoundEngine {
     });
   }
 
-  /** Muted ceramic flask sip for Estus use. */
+  /** Elden Ring-inspired Crimson Flask unstopper, organic liquid drink, and rising golden anticipation. */
   playEstusGulp(): void {
     this.withRunning((ctx, dry, reverb) => {
       const t = ctx.currentTime;
-      const out = createOutput(ctx, dry, reverb, 1, 0.32);
+      const p = jitterFactor(0.03);
+      const out = createOutput(ctx, dry, reverb, 0.9, 0.42);
 
-      for (let i = 0; i < 2; i += 1) {
-        const when = t + i * 0.17;
-        const p = 1 - i * 0.14;
-        // Glugging liquid through ceramic neck (filtered noise, no beeping tone).
-        scheduleNoise(ctx, out, this.pinkNoise, when, {
-          filterType: 'bandpass',
-          freqStart: 380 * p,
-          freqEnd: 170 * p,
-          q: 4.5,
-          attackSec: 0.02,
-          peak: 0.24 - i * 0.04,
-          decaySec: 0.115,
-          offsetSec: 0.2 + i * 0.35,
-        });
-        scheduleNoise(ctx, out, this.brownNoise, when + 0.01, {
-          filterType: 'lowpass',
-          freqStart: 720 * p,
-          freqEnd: 260 * p,
-          q: 0.9,
-          attackSec: 0.015,
-          peak: 0.12 - i * 0.02,
-          decaySec: 0.1,
-          offsetSec: 0.4 + i * 0.3,
-        });
-        // Soft throat resonance body.
-        scheduleTone(ctx, out, when, {
-          type: 'triangle',
-          freqStart: 205 * p,
-          freqEnd: 118 * p,
-          attackSec: 0.018,
-          peak: 0.075,
-          decaySec: 0.09,
+      // Subtle leather draw & warm crystal flask glass clink.
+      scheduleNoise(ctx, out, this.pinkNoise, t, {
+        filterType: 'bandpass',
+        freqStart: 420 * p,
+        freqEnd: 240 * p,
+        q: 1.1,
+        attackSec: 0.025,
+        peak: 0.075,
+        decaySec: 0.12,
+        offsetSec: Math.random() * 1.6,
+      });
+      const glassModes = [2420, 3860];
+      for (let i = 0; i < glassModes.length; i += 1) {
+        const freq = (glassModes[i] ?? 2420) * p;
+        scheduleTone(ctx, out, t + 0.045 + i * 0.004, {
+          type: 'sine',
+          freqStart: freq,
+          freqEnd: freq * 0.996,
+          attackSec: 0.002,
+          peak: 0.028 / (1 + i * 0.55),
+          decaySec: 0.07 - i * 0.015,
         });
       }
-      // Ceramic lip tick.
-      scheduleNoise(ctx, out, this.whiteNoise, t + 0.035, {
-        filterType: 'bandpass',
-        freqStart: 2300,
-        freqEnd: 1850,
-        q: 6,
-        attackSec: 0.001,
-        peak: 0.035,
-        decaySec: 0.02,
-        offsetSec: 0.8,
-      });
 
-      this.scheduleEstusShimmer(ctx, dry, reverb, t + 0.3, 0.065);
+      // Two organic resonant liquid swallows (pure filtered noise formants, zero synth beeps).
+      for (let i = 0; i < 2; i += 1) {
+        const when = t + 0.24 + i * 0.19;
+        const stepPitch = (1 - i * 0.08) * p;
+        // Hollow glass-neck liquid glug rising then settling.
+        scheduleNoise(ctx, out, this.pinkNoise, when, {
+          filterType: 'bandpass',
+          freqStart: 270 * stepPitch,
+          freqEnd: 520 * stepPitch,
+          q: 5.2,
+          attackSec: 0.035,
+          peak: 0.19 - i * 0.03,
+          decaySec: 0.11,
+          offsetSec: 0.2 + i * 0.45,
+        });
+        scheduleNoise(ctx, out, this.brownNoise, when + 0.02, {
+          filterType: 'lowpass',
+          freqStart: 380 * stepPitch,
+          freqEnd: 150 * stepPitch,
+          q: 1.0,
+          attackSec: 0.025,
+          peak: 0.15 - i * 0.02,
+          decaySec: 0.12,
+          offsetSec: 0.5 + i * 0.35,
+        });
+      }
+
+      // Soft rising golden-grace anticipation breath leading into HEAL_APPLIED at 0.65s.
+      const breathOut = createOutput(ctx, dry, reverb, 0.35, 0.95);
+      scheduleNoise(ctx, breathOut, this.pinkNoise, t + 0.36, {
+        filterType: 'bandpass',
+        freqStart: 680,
+        freqEnd: 1850,
+        q: 1.6,
+        attackSec: 0.22,
+        peak: 0.042,
+        decaySec: 0.38,
+        offsetSec: Math.random() * 1.5,
+      });
     });
   }
 
-  /** Warm Dark Souls Estus harmonic shimmer (D4, A4, E5, F#5) in cathedral reverb. */
+  /** Elden Ring Crimson Tear crystalline grace bloom in cathedral reverb. */
   playHealChime(): void {
     this.withRunning((ctx, dry, reverb) => {
-      this.scheduleEstusShimmer(ctx, dry, reverb, ctx.currentTime, 0.16);
+      this.scheduleEstusShimmer(ctx, dry, reverb, ctx.currentTime, 0.145);
     });
   }
 
@@ -2199,7 +2216,7 @@ export class SoundEngine {
     return source;
   }
 
-  /** Warm filtered Estus harmonic shimmer (D4, A4, E5, F#5) in long cathedral reverb. */
+  /** Ethereal Elden Ring Crimson Tear grace bloom (layered glass-harp harmonics + warm fifth + air). */
   private scheduleEstusShimmer(
     ctx: AudioContext,
     dry: GainNode,
@@ -2207,34 +2224,78 @@ export class SoundEngine {
     when: number,
     peak: number,
   ): void {
-    const out = createOutput(ctx, dry, reverb, 0.55, 0.95);
+    const out = createOutput(ctx, dry, reverb, 0.42, 1.0);
     const lowpass = ctx.createBiquadFilter();
     lowpass.type = 'lowpass';
-    lowpass.frequency.value = 2250;
-    lowpass.Q.value = 0.6;
+    lowpass.frequency.setValueAtTime(3400, when);
+    lowpass.frequency.exponentialRampToValueAtTime(1450, when + 2.2);
+    lowpass.Q.value = 0.55;
     lowpass.connect(out);
 
-    const notes = [293.66, 440, 659.25, 739.99];
-    for (let i = 0; i < notes.length; i += 1) {
-      const freq = (notes[i] ?? 293.66) * jitterFactor(0.012);
-      scheduleTone(ctx, lowpass, when + i * 0.07, {
-        type: i % 2 === 0 ? 'triangle' : 'sine',
+    // Layer A: Warm low-mid cathedral fifth body (D3 + A3) for emotional restoration weight.
+    const padNotes = [146.83, 220.0];
+    for (let i = 0; i < padNotes.length; i += 1) {
+      const freq = (padNotes[i] ?? 146.83) * jitterFactor(0.006);
+      scheduleTone(ctx, lowpass, when + i * 0.03, {
+        type: 'sine',
         freqStart: freq,
-        freqEnd: freq * 0.999,
-        attackSec: 0.09,
-        peak: peak / (1 + i * 0.18),
-        decaySec: 1.85 + i * 0.24,
-        detuneCents: i % 2 === 0 ? -4 : 5,
+        freqEnd: freq,
+        attackSec: 0.14,
+        peak: peak * (0.58 - i * 0.12),
+        decaySec: 1.65 + i * 0.2,
       });
     }
+
+    // Layer B: Crystalline D-major-9 glass-harp grace chime (pure detuned sine pairs, no harsh buzz).
+    const chimeNotes = [293.66, 440.0, 587.33, 659.25, 739.99, 880.0];
+    const chimeDelays = [0, 0.028, 0.062, 0.105, 0.155, 0.21];
+    for (let i = 0; i < chimeNotes.length; i += 1) {
+      const freq = (chimeNotes[i] ?? 293.66) * jitterFactor(0.008);
+      const noteAt = when + (chimeDelays[i] ?? i * 0.045);
+      const amp = (peak * 0.72) / (1 + i * 0.22);
+      scheduleTone(ctx, lowpass, noteAt, {
+        type: 'sine',
+        freqStart: freq,
+        freqEnd: freq * 0.9992,
+        attackSec: 0.022,
+        peak: amp,
+        decaySec: 1.75 + i * 0.14,
+        detuneCents: -4.5,
+      });
+      scheduleTone(ctx, lowpass, noteAt + 0.006, {
+        type: 'sine',
+        freqStart: freq,
+        freqEnd: freq * 0.9992,
+        attackSec: 0.035,
+        peak: amp * 0.65,
+        decaySec: 1.9 + i * 0.14,
+        detuneCents: 5.0,
+      });
+    }
+
+    // Layer C: Delicate high golden grace sparkle overtones (D6, A6).
+    const sparkleNotes = [1174.66, 1760.0];
+    for (let i = 0; i < sparkleNotes.length; i += 1) {
+      const freq = (sparkleNotes[i] ?? 1174.66) * jitterFactor(0.01);
+      scheduleTone(ctx, lowpass, when + 0.04 + i * 0.09, {
+        type: 'sine',
+        freqStart: freq,
+        freqEnd: freq * 1.001,
+        attackSec: 0.015,
+        peak: peak * (0.22 - i * 0.08),
+        decaySec: 1.25 + i * 0.25,
+      });
+    }
+
+    // Layer D: Rising golden-dust air shimmer through cathedral reverb.
     scheduleNoise(ctx, lowpass, this.pinkNoise, when, {
       filterType: 'bandpass',
-      freqStart: 920,
-      freqEnd: 1480,
-      q: 1.25,
-      attackSec: 0.14,
-      peak: peak * 0.42,
-      decaySec: 1.5,
+      freqStart: 1100,
+      freqEnd: 2900,
+      q: 1.4,
+      attackSec: 0.12,
+      peak: peak * 0.36,
+      decaySec: 1.25,
       offsetSec: Math.random() * 1.5,
     });
   }

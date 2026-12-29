@@ -752,6 +752,12 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
         this.boss.onPlayerHealStart(this.player.position, this.elapsedSec);
       }),
     );
+
+    this.eventUnsubscribers.push(
+      this.events.on('HEAL_APPLIED', () => {
+        this.pools.spawnHealBurst(this.player.position);
+      }),
+    );
   }
 
   private triggerHitstop(seconds: number): void {

@@ -149,6 +149,7 @@ export class Player {
   private readonly swordGroup = new THREE.Group();
   private readonly hammerGroup = new THREE.Group();
   private readonly estusFlask = new THREE.Group();
+  private estusLiquidMaterial: THREE.MeshStandardMaterial | null = null;
 
   private readonly swordBaseAnchor = new THREE.Object3D();
   private readonly swordTipAnchor = new THREE.Object3D();
@@ -827,6 +828,30 @@ export class Player {
     this.hammerGroup.position.set(0.02, 0.09, 0.02);
     this.hammerGroup.rotation.set(0, 0, -Math.PI * 0.5);
     this.fitGltfSocketScale(socket);
+
+    const leftHandBone = rig.findBone([
+      'mixamorig:LeftHand',
+      'mixamorigLeftHand',
+      'LeftHand',
+      'DEF-hand.L',
+    ]);
+    const estusSocket = new THREE.Group();
+    estusSocket.name = 'GltfEstusSocket';
+    if (leftHandBone) {
+      leftHandBone.add(estusSocket);
+    } else {
+      rig.root.add(estusSocket);
+      estusSocket.position.set(-0.22, 1.04, 0.24);
+    }
+    this.estusFlask.removeFromParent();
+    estusSocket.add(this.estusFlask);
+    // In Drink_Flask, LeftHand local +Y aligns with the upright/pouring flask neck.
+    this.estusFlask.position.set(0, 0.04, 0);
+    this.estusFlask.rotation.set(0, 0, 0);
+    this.estusFlask.scale.set(1, 1, 1);
+    this.fitGltfSocketScale(estusSocket);
+    this.estusFlask.visible = false;
+
     this.cloakRoot.visible = false;
 
     this.gltfAction = null;
@@ -858,6 +883,14 @@ export class Player {
     }
     this.gltfAction = null;
     this.gltfActionKey = '';
+    if (this.estusFlask.parent !== this.handL) {
+      this.estusFlask.removeFromParent();
+      this.handL.add(this.estusFlask);
+    }
+    this.estusFlask.position.set(0, -0.06, 0.06);
+    this.estusFlask.rotation.set(0, 0, 0);
+    this.estusFlask.scale.set(1, 1, 1);
+    this.estusFlask.visible = false;
     if (this.cloakRoot.parent !== this.torsoPivot) {
       this.cloakRoot.removeFromParent();
       this.torsoPivot.add(this.cloakRoot);
@@ -1679,28 +1712,91 @@ export class Player {
     this.hammerTipAnchor.position.set(0, 1.05, 0);
     this.hammerGroup.add(this.hammerTipAnchor);
 
-    // Hidden Estus flask in the offhand.
+    // Sculpted Elden Ring / Estus Tear Flask in the offhand (re-parented to GLTF LeftHand).
     this.estusFlask.position.set(0, -0.06, 0.06);
     this.handL.add(this.estusFlask);
+
+    const estusLiquidMat = new THREE.MeshStandardMaterial({
+      name: 'EstusLiquidGlow',
+      color: 0xff8a24,
+      emissive: 0xff9220,
+      emissiveIntensity: 3.2,
+      roughness: 0.18,
+      metalness: 0.12,
+      envMapIntensity: 0.6,
+    });
+    const estusGoldMat = new THREE.MeshStandardMaterial({
+      name: 'EstusGoldTrim',
+      color: 0xb88b3c,
+      roughness: 0.32,
+      metalness: 0.84,
+      envMapIntensity: 0.7,
+    });
+    this.ownedMaterials.push(estusLiquidMat, estusGoldMat);
+    this.estusLiquidMaterial = estusLiquidMat;
+
+    // Ornate flask silhouette (+Y is neck/mouth, base sits around y = -0.09, lip at y = +0.14).
+    const flaskProfile = [
+      new THREE.Vector2(0.001, -0.085),
+      new THREE.Vector2(0.042, -0.085),
+      new THREE.Vector2(0.056, -0.062),
+      new THREE.Vector2(0.072, -0.015),
+      new THREE.Vector2(0.068, 0.032),
+      new THREE.Vector2(0.038, 0.068),
+      new THREE.Vector2(0.024, 0.095),
+      new THREE.Vector2(0.022, 0.128),
+      new THREE.Vector2(0.034, 0.142),
+      new THREE.Vector2(0.022, 0.142),
+    ];
     const flaskBody = this.addPart(
       this.estusFlask,
-      new THREE.SphereGeometry(0.055, 8, 6),
-      materials.emberGlow,
+      new THREE.LatheGeometry(flaskProfile, 14),
+      estusLiquidMat,
       'estusFlaskBody',
       0,
-      -0.02,
+      0,
       0,
     );
-    flaskBody.scale.set(1, 1.2, 1);
+    flaskBody.castShadow = false;
+
+    // Forged gold foot ring, belly band, neck collar, and lip rim.
     this.addPart(
       this.estusFlask,
-      new THREE.CylinderGeometry(0.018, 0.024, 0.07, 6),
-      materials.wornSteel,
-      'estusNeck',
+      new THREE.CylinderGeometry(0.046, 0.049, 0.022, 12),
+      estusGoldMat,
+      'estusFootBand',
       0,
-      0.065,
+      -0.076,
       0,
     );
+    this.addPart(
+      this.estusFlask,
+      new THREE.TorusGeometry(0.072, 0.007, 6, 14),
+      estusGoldMat,
+      'estusBellyRing',
+      0,
+      0.006,
+      0,
+    ).rotation.x = HALF_PI;
+    this.addPart(
+      this.estusFlask,
+      new THREE.CylinderGeometry(0.029, 0.036, 0.032, 12),
+      estusGoldMat,
+      'estusNeckCollar',
+      0,
+      0.086,
+      0,
+    );
+    this.addPart(
+      this.estusFlask,
+      new THREE.TorusGeometry(0.03, 0.006, 6, 12),
+      estusGoldMat,
+      'estusLipRim',
+      0,
+      0.139,
+      0,
+    ).rotation.x = HALF_PI;
+
     this.estusFlask.visible = false;
   }
 
@@ -1771,7 +1867,7 @@ export class Player {
         break;
       }
       case 'HEAL':
-        candidates = ['Cast', 'Idle'];
+        candidates = ['Drink_Flask', 'Idle_Combat', 'Idle'];
         loop = false;
         targetDurationSec = PLAYER_CONSTANTS.ESTUS_DURATION_SEC;
         clampAtEnd = true;
@@ -1829,6 +1925,21 @@ export class Player {
       } else {
         this.gltfRollPivot.rotation.y = 0;
       }
+    }
+
+    if (state === 'HEAL') {
+      const e = this.stateElapsed;
+      const showFlask = e >= 0.08 && e <= PLAYER_CONSTANTS.ESTUS_DURATION_SEC - 0.12;
+      this.estusFlask.visible = showFlask;
+      if (this.estusLiquidMaterial) {
+        // Radiant golden-amber pulse right as the crimson tear restores HP (~0.65s).
+        const distFromHeal = Math.abs(e - PLAYER_CONSTANTS.ESTUS_HEAL_TRIGGER_SEC);
+        const surge = Math.max(0, 1 - distFromHeal / 0.28);
+        const drained = e > PLAYER_CONSTANTS.ESTUS_HEAL_TRIGGER_SEC + 0.18 ? 0.55 : 1;
+        this.estusLiquidMaterial.emissiveIntensity = (2.8 + surge * 2.8) * drained;
+      }
+    } else {
+      this.estusFlask.visible = false;
     }
 
     rig.mixer.update(step);

@@ -354,6 +354,43 @@ export class VfxPools {
     }
   }
 
+  /** Golden-amber rising grace motes around the player when Estus heal triggers. */
+  spawnHealBurst(pos: Vec3): void {
+    const bx = Number.isFinite(pos.x) ? pos.x : 0;
+    const by = Number.isFinite(pos.y) ? pos.y : 0;
+    const bz = Number.isFinite(pos.z) ? pos.z : 0;
+    const total = 34;
+
+    for (let n = 0; n < total; n++) {
+      const angle = (n / total) * TAU + Math.random() * 0.35;
+      const radius = 0.28 + Math.random() * 0.48;
+      const startY = by + 0.12 + Math.random() * 1.15;
+      const swirlX = -Math.sin(angle) * (0.45 + Math.random() * 0.35);
+      const swirlZ = Math.cos(angle) * (0.45 + Math.random() * 0.35);
+      const warmGold = n % 3 !== 0;
+      const r = warmGold ? 2.6 : 2.9;
+      const g = warmGold ? 1.65 : 2.35;
+      const b = warmGold ? 0.38 : 1.1;
+      const lifeSec = 0.65 + Math.random() * 0.55;
+      const particleSize = 0.055 + Math.random() * 0.075;
+      this.emit(
+        bx + Math.cos(angle) * radius,
+        startY,
+        bz + Math.sin(angle) * radius,
+        swirlX,
+        1.15 + Math.random() * 1.35,
+        swirlZ,
+        lifeSec,
+        particleSize,
+        0.55,
+        1.15,
+        r,
+        g,
+        b,
+      );
+    }
+  }
+
   spawnBloodDecal(pos: Vec3, scale = 1): void {
     const x = Number.isFinite(pos.x) ? pos.x : 0;
     const y = Number.isFinite(pos.y) ? pos.y : 0;
