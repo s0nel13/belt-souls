@@ -230,6 +230,20 @@ export class MaterialLibrary {
 
     applyRustyMetal(this.wornSteel, 0x7c828c, 0.72, 0.48);
     applyRustyMetal(this.darkSteel, 0x464b54, 0.78, 0.44);
+
+    // Distressed brown leather belt with real grain, creases and AO.
+    const leather = assets.textures.leather;
+    this.agedLeather.map = leather.diffuse ?? this.agedLeather.map;
+    this.agedLeather.normalMap = leather.normal ?? this.agedLeather.normalMap;
+    this.agedLeather.roughnessMap = leather.roughness ?? this.agedLeather.roughnessMap;
+    this.agedLeather.aoMap = leather.ao ?? this.agedLeather.aoMap;
+    this.agedLeather.color.setHex(0x6b4732);
+    this.agedLeather.roughness = 0.78;
+    this.agedLeather.metalness = 0.05;
+    this.agedLeather.normalScale.set(1.4, 1.4);
+    this.agedLeather.aoMapIntensity = 0.85;
+    this.agedLeather.envMapIntensity = 0.45;
+    this.agedLeather.needsUpdate = true;
   }
 
   private track(material: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {

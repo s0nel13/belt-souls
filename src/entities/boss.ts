@@ -39,6 +39,7 @@ type MutableBossPose = { -readonly [K in keyof BossVisualPose]: BossVisualPose[K
 const BOSS_SOULS_AWARDED = 1500;
 const PHASE2_VISUAL_SEC = 2.2;
 const BELT_SPARK_INTERVAL_SEC = 0.16;
+const BELT_IMPACT_PROGRESS = 0.52;
 const TWO_PI = Math.PI * 2;
 const LOCK_ON_ID = 'boss_overlook';
 
@@ -78,6 +79,8 @@ export class Boss {
   private walkPhase = 0;
   private internalElapsed = 0;
   private buckleSparkTimer = 0;
+  private pendingBeltImpact = false;
+  private pendingBeltImpactReverse = false;
 
   constructor(
     spawnPos: Vec3,
@@ -243,6 +246,8 @@ export class Boss {
     this.walkPhase = 0;
     this.internalElapsed = 0;
     this.buckleSparkTimer = 0;
+    this.pendingBeltImpact = false;
+    this.pendingBeltImpactReverse = false;
 
     this.rig.clearHitFlash();
     this.belt.clearTrail();
@@ -442,7 +447,17 @@ export class Boss {
     }
 
     if (result.beltStrikeTriggered) {
-      this.spawnBeltStrikeVfx(result, result.beltStrikeTriggered.isReverse);
+      this.pendingBeltImpact = true;
+      this.pendingBeltImpactReverse = result.beltStrikeTriggered.isReverse;
+    }
+
+    if (this.pendingBeltImpact) {
+      const striking =
+        result.beltMode === 'STRIKE' || result.beltMode === 'REVERSE_STRIKE';
+      if (!striking || result.phaseProgress >= BELT_IMPACT_PROGRESS) {
+        this.spawnBeltStrikeVfx(this.pendingBeltImpactReverse);
+        this.pendingBeltImpact = false;
+      }
     }
 
     if (result.healPunishTriggered) {
@@ -450,46 +465,43 @@ export class Boss {
     }
   }
 
-  private spawnBeltStrikeVfx(result: BossAIStepResult, isReverse: boolean): void {
-    const pos = this.ai.position;
-    const yaw = this.ai.yaw;
-    const fwdX = Math.sin(yaw);
-    const fwdZ = Math.cos(yaw);
+  private spawnBeltStrikeVfx(isReverse: boolean): void {
+    const bx = Number.isFinite(this.scratchBuckle.x)
+      ? this.scratchBuckle.x
+      : this.ai.position.x;
+    const bz = Number.isFinite(this.scratchBuckle.z)
+      ? this.scratchBuckle.z
+      : this.ai.position.z;
 
-    this.scratchVfxPos.set(pos.x + fwdX * 2.6, 0.05, pos.z + fwdZ * 2.6);
-    this.pools.spawnDust(this.scratchVfxPos, 14, 2.2);
+    // Ground impact point (buckle clamped onto the cobblestones at y = 0.08).
+    this.scratchVfxPos.set(bx, 0.08, bz);
+    this.pools.spawnDust(this.scratchVfxPos, 22, 2.8);
+    this.pools.spawnSparks(this.scratchVfxPos, 28, isReverse ? 0xff6a2a : 0xffb54a);
+    this.pools.spawnEmbers(this.scratchVfxPos, 18);
 
-    // Dramatic arena-wide shockwave burst: dust ring around the boss and a
-    // fiery spark plume at the buckle tip.
-    this.scratchVfxPos.set(pos.x, 0.05, pos.z);
-    this.pools.spawnDust(this.scratchVfxPos, 18, 3.2);
-    this.pools.spawnSparks(this.scratchBuckle, 24, isReverse ? 0xff5a22 : 0xffa040);
-    this.scratchVfxPos.set(this.scratchBuckle.x, 0.06, this.scratchBuckle.z);
-    this.pools.spawnDust(this.scratchVfxPos, 14, 2.6);
-
-    for (let i = 0; i < 10; i++) {
-      const angle = (i / 10) * TWO_PI + yaw;
-      const ringR = 2.8 + (i % 2) * 2.4;
+    // Radial dust shockwave ring expanding outward across the floor.
+    const ringCount = 12;
+    for (let i = 0; i < ringCount; i++) {
+      const angle = (i / ringCount) * TWO_PI;
+      const radius = 1.6 + (i % 2) * 0.35;
       this.scratchVfxPos.set(
-        pos.x + Math.sin(angle) * ringR,
-        0.06,
-        pos.z + Math.cos(angle) * ringR,
+        bx + Math.sin(angle) * radius,
+        0.07,
+        bz + Math.cos(angle) * radius,
       );
-      this.pools.spawnDust(this.scratchVfxPos, 4, 1.8);
-      this.pools.spawnSparks(this.scratchVfxPos, 4, isReverse ? 0xff5a22 : 0xff7a2a);
+      this.pools.spawnDust(this.scratchVfxPos, 2, 0.9);
+      this.pools.spawnSparks(this.scratchVfxPos, 1, isReverse ? 0xff5a22 : 0xff8a3a);
     }
 
-    const halfArc = ((result.telegraphArcDeg * Math.PI) / 180) * 0.5;
-    const sweepSign = isReverse ? 1 : -1;
-    for (let i = -1; i <= 1; i++) {
-      const angle = yaw + sweepSign * halfArc * 0.62 * i;
+    for (let i = 0; i < 8; i++) {
+      const angle = (i / 8) * TWO_PI + 0.39;
+      const radius = 2.8;
       this.scratchVfxPos.set(
-        pos.x + Math.sin(angle) * 4.4,
-        0.2,
-        pos.z + Math.cos(angle) * 4.4,
+        bx + Math.sin(angle) * radius,
+        0.07,
+        bz + Math.cos(angle) * radius,
       );
-      this.pools.spawnSparks(this.scratchVfxPos, 6, isReverse ? 0xff6a2a : 0xff8a3a);
-      this.pools.spawnDust(this.scratchVfxPos, 4, 1.2);
+      this.pools.spawnDust(this.scratchVfxPos, 2, 1.2);
     }
   }
 
