@@ -1346,7 +1346,7 @@ export class SoundEngine {
     this.withRunning((ctx, dry, reverb) => {
       const t = ctx.currentTime;
       const p = jitterFactor(0.03);
-      const out = createOutput(ctx, dry, reverb, 0.54, 0.28);
+      const out = createOutput(ctx, dry, reverb, 0.28, 0.16);
 
       // Subtle leather draw & warm crystal flask glass clink.
       scheduleNoise(ctx, out, this.pinkNoise, t, {
@@ -1355,7 +1355,7 @@ export class SoundEngine {
         freqEnd: 240 * p,
         q: 1.1,
         attackSec: 0.025,
-        peak: 0.05,
+        peak: 0.038,
         decaySec: 0.12,
         offsetSec: Math.random() * 1.6,
       });
@@ -1367,7 +1367,7 @@ export class SoundEngine {
           freqStart: freq,
           freqEnd: freq * 0.996,
           attackSec: 0.002,
-          peak: 0.02 / (1 + i * 0.55),
+          peak: 0.015 / (1 + i * 0.55),
           decaySec: 0.07 - i * 0.015,
         });
       }
@@ -1383,7 +1383,7 @@ export class SoundEngine {
           freqEnd: 520 * stepPitch,
           q: 5.2,
           attackSec: 0.035,
-          peak: 0.12 - i * 0.02,
+          peak: 0.08 - i * 0.014,
           decaySec: 0.11,
           offsetSec: 0.2 + i * 0.45,
         });
@@ -1393,21 +1393,21 @@ export class SoundEngine {
           freqEnd: 150 * stepPitch,
           q: 1.0,
           attackSec: 0.025,
-          peak: 0.095 - i * 0.015,
+          peak: 0.065 - i * 0.01,
           decaySec: 0.12,
           offsetSec: 0.5 + i * 0.35,
         });
       }
 
       // Soft rising golden-grace anticipation breath leading into HEAL_APPLIED at 0.65s.
-      const breathOut = createOutput(ctx, dry, reverb, 0.24, 0.65);
+      const breathOut = createOutput(ctx, dry, reverb, 0.16, 0.44);
       scheduleNoise(ctx, breathOut, this.pinkNoise, t + 0.36, {
         filterType: 'bandpass',
         freqStart: 680,
         freqEnd: 1850,
         q: 1.6,
         attackSec: 0.22,
-        peak: 0.03,
+        peak: 0.022,
         decaySec: 0.38,
         offsetSec: Math.random() * 1.5,
       });
@@ -1417,7 +1417,7 @@ export class SoundEngine {
   /** Elden Ring Crimson Tear crystalline grace bloom in cathedral reverb. */
   playHealChime(): void {
     this.withRunning((ctx, dry, reverb) => {
-      this.scheduleEstusShimmer(ctx, dry, reverb, ctx.currentTime, 0.095);
+      this.scheduleEstusShimmer(ctx, dry, reverb, ctx.currentTime, 0.068);
     });
   }
 
