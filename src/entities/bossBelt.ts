@@ -45,7 +45,8 @@ const HAND_FWD = 0.35;
 const BELT_HALF_WIDTH = 0.14;
 const BELT_HALF_THICKNESS = 0.0225;
 const BELT_UV_V_REPEAT = 10;
-const IMPACT_PROGRESS = 0.52;
+const SNAP_WHIP_START = 0.58;
+const REVERSE_WHIP_START = 0.68;
 const APEX_Y = 4.8;
 
 const TRAIL_COLOR = 0xff2a10;
@@ -522,6 +523,7 @@ export class BossBelt {
     _phase: 1 | 2,
     elapsedSec: number,
     punishRedFlash: number,
+    isReverseWindup = false,
   ): void {
     const step = clampDelta(dt);
     this.animTime += step;
@@ -550,6 +552,7 @@ export class BossBelt {
 
     let direct = false;
     let rate = 0;
+    let whipDownActive = false;
 
     if (mode === 'IDLE') {
       const sway = Math.sin(elapsed * 1.25) * 0.07;
@@ -568,19 +571,47 @@ export class BossBelt {
       // Raise the belt high overhead, arched back like a bullwhip.
       const k = ease01(p);
       const fromStrike =
-        this.lastMode === 'STRIKE' || this.lastMode === 'REVERSE_STRIKE';
+        isReverseWindup ||
+        this.lastMode === 'STRIKE' ||
+        this.lastMode === 'REVERSE_STRIKE';
       if (fromStrike) {
-        // Phase 2 reverse whip: coil straight up to the apex so the second
-        // vertical slam begins without a positional pop.
-        tX[1] = bcx + rightX * 0.2 - fwdX * 0.06;
-        tY[1] = Math.max(hy + 0.7, 3.65);
-        tZ[1] = bcz + rightZ * 0.2 - fwdZ * 0.06;
-        tX[2] = bcx + rightX * 0.06 - fwdX * 0.02;
-        tY[2] = Math.max(hy + 1.25, 4.35);
-        tZ[2] = bcz + rightZ * 0.06 - fwdZ * 0.02;
-        tX[3] = bcx;
-        tY[3] = Math.max(hy + 1.5, APEX_Y);
-        tZ[3] = bcz;
+        if (p < REVERSE_WHIP_START) {
+          // Phase 2 reverse whip: coil straight up to the apex.
+          tX[1] = bcx + rightX * 0.2 - fwdX * 0.06;
+          tY[1] = Math.max(hy + 0.7, 3.65);
+          tZ[1] = bcz + rightZ * 0.2 - fwdZ * 0.06;
+          tX[2] = bcx + rightX * 0.06 - fwdX * 0.02;
+          tY[2] = Math.max(hy + 1.25, 4.35);
+          tZ[2] = bcz + rightZ * 0.06 - fwdZ * 0.02;
+          tX[3] = bcx;
+          tY[3] = Math.max(hy + 1.5, APEX_Y);
+          tZ[3] = bcz;
+          rate = 34;
+        } else {
+          // Final downward whip so belt slams the cobblestones right as REVERSE_STRIKE hits!
+          direct = true;
+          whipDownActive = true;
+          const q = clamp((p - REVERSE_WHIP_START) / (1 - REVERSE_WHIP_START), 0, 1);
+          const impactDX = fwdX * 7.8 + rightX * 1.2;
+          const impactDZ = fwdZ * 7.8 + rightZ * 1.2;
+          const fall = Math.pow(q, 1.35);
+          const f1 = 0.3 * Math.pow(q, 1.3);
+          const f2 = 0.64 * Math.pow(q, 1.05);
+          const f3 = Math.pow(q, 0.92);
+          const yStart1 = Math.max(hy + 0.65, 3.55);
+          const yStart2 = Math.max(hy + 1.15, 4.3);
+
+          tX[1] = bcx + impactDX * f1;
+          tY[1] = Math.max(GROUND_Y, lerp(yStart1, 0.12, Math.pow(q, 1.22)));
+          tZ[1] = bcz + impactDZ * f1;
+          tX[2] = bcx + impactDX * f2;
+          tY[2] = Math.max(GROUND_Y, lerp(yStart2, 0.1, Math.pow(q, 1.42)));
+          tZ[2] = bcz + impactDZ * f2;
+          tX[3] = bcx + impactDX * f3;
+          tY[3] = Math.max(GROUND_Y, lerp(APEX_Y, GROUND_Y, fall));
+          tZ[3] = bcz + impactDZ * f3;
+          rate = 0;
+        }
       } else {
         tX[1] = hx + (rightX * 0.18 - fwdX * 0.10) * k;
         tY[1] = Math.max(0.25, hy + lerp(0.15, 1.1, k));
@@ -591,8 +622,8 @@ export class BossBelt {
         tX[3] = lerp(hx, bcx, k) + (rightX * 0.16 - fwdX * 0.92) * k;
         tY[3] = Math.max(0.25, hy + lerp(0.25, 1.7, k));
         tZ[3] = lerp(hz, bcz, k) + (rightZ * 0.16 - fwdZ * 0.92) * k;
+        rate = 16;
       }
-      rate = fromStrike ? 34 : 16;
     } else if (mode === 'RANDOM_HOLD') {
       // Coiled high overhead (y ~ 3.4..4.5 m) with tense trembling.
       const taut = 0.035 * Math.sin(elapsed * 9.0);
@@ -607,31 +638,26 @@ export class BossBelt {
       tZ[3] = bcz + rightZ * 0.16 - fwdZ * 0.45;
       rate = 26;
     } else if (mode === 'SNAP_TELL') {
-      // Snaps taut to the peak apex straight above the boss's head.
-      tX[1] = bcx + rightX * 0.2 - fwdX * 0.06;
-      tY[1] = Math.max(hy + 0.7, 3.65);
-      tZ[1] = bcz + rightZ * 0.2 - fwdZ * 0.06;
-      tX[2] = bcx + rightX * 0.06 - fwdX * 0.02;
-      tY[2] = Math.max(hy + 1.25, 4.35);
-      tZ[2] = bcz + rightZ * 0.06 - fwdZ * 0.02;
-      tX[3] = bcx;
-      tY[3] = Math.max(hy + 1.5, APEX_Y);
-      tZ[3] = bcz;
-      rate = 34;
-    } else if (mode === 'STRIKE' || mode === 'REVERSE_STRIKE') {
-      // Overhead vertical whip-slam straight down onto the cobblestones.
-      direct = true;
-      const isReverse = mode === 'REVERSE_STRIKE';
-      const diagSign = isReverse ? 1 : -1;
-      const groundReach = isReverse ? 7.8 : 7.0;
-      const diagOffset = diagSign * 1.2;
-      const impactX = bcx + fwdX * groundReach + rightX * diagOffset;
-      const impactZ = bcz + fwdZ * groundReach + rightZ * diagOffset;
-      const impactDX = impactX - bcx;
-      const impactDZ = impactZ - bcz;
-
-      if (p <= IMPACT_PROGRESS) {
-        const q = clamp(p / IMPACT_PROGRESS, 0, 1);
+      if (p < SNAP_WHIP_START) {
+        // Snaps taut to the peak apex straight above the boss's head.
+        tX[1] = bcx + rightX * 0.2 - fwdX * 0.06;
+        tY[1] = Math.max(hy + 0.7, 3.65);
+        tZ[1] = bcz + rightZ * 0.2 - fwdZ * 0.06;
+        tX[2] = bcx + rightX * 0.06 - fwdX * 0.02;
+        tY[2] = Math.max(hy + 1.25, 4.35);
+        tZ[2] = bcz + rightZ * 0.06 - fwdZ * 0.02;
+        tX[3] = bcx;
+        tY[3] = Math.max(hy + 1.5, APEX_Y);
+        tZ[3] = bcz;
+        rate = 34;
+      } else {
+        // Accelerates straight down from apex onto cobblestones so ground impact
+        // lands at the exact start of STRIKE (no visual lag behind damage).
+        direct = true;
+        whipDownActive = true;
+        const q = clamp((p - SNAP_WHIP_START) / (1 - SNAP_WHIP_START), 0, 1);
+        const impactDX = fwdX * 7.0 - rightX * 1.2;
+        const impactDZ = fwdZ * 7.0 - rightZ * 1.2;
         const fall = Math.pow(q, 1.35);
         const f1 = 0.3 * Math.pow(q, 1.3);
         const f2 = 0.64 * Math.pow(q, 1.05);
@@ -648,21 +674,33 @@ export class BossBelt {
         tX[3] = bcx + impactDX * f3;
         tY[3] = Math.max(GROUND_Y, lerp(APEX_Y, GROUND_Y, fall));
         tZ[3] = bcz + impactDZ * f3;
-      } else {
-        const q2 = clamp((p - IMPACT_PROGRESS) / (1 - IMPACT_PROGRESS), 0, 1);
-        const rebound = (1 - q2) * (1 - q2);
-        const bounce = Math.abs(Math.sin(q2 * Math.PI * 3));
-
-        tX[1] = bcx + impactDX * 0.3;
-        tY[1] = GROUND_Y + 0.04 + 0.03 * rebound * bounce;
-        tZ[1] = bcz + impactDZ * 0.3;
-        tX[2] = bcx + impactDX * 0.64;
-        tY[2] = GROUND_Y + 0.05 + 0.09 * rebound * bounce;
-        tZ[2] = bcz + impactDZ * 0.64;
-        tX[3] = impactX;
-        tY[3] = GROUND_Y;
-        tZ[3] = impactZ;
+        rate = 0;
       }
+    } else if (mode === 'STRIKE' || mode === 'REVERSE_STRIKE') {
+      // Belt is already slammed flat onto the cobblestones on frame 1 of STRIKE
+      // (synchronized with damage, sound and VFX), rippling with ground rebound.
+      direct = true;
+      const isReverse = mode === 'REVERSE_STRIKE';
+      const diagSign = isReverse ? 1 : -1;
+      const groundReach = isReverse ? 7.8 : 7.0;
+      const diagOffset = diagSign * 1.2;
+      const impactX = bcx + fwdX * groundReach + rightX * diagOffset;
+      const impactZ = bcz + fwdZ * groundReach + rightZ * diagOffset;
+      const impactDX = impactX - bcx;
+      const impactDZ = impactZ - bcz;
+
+      const rebound = (1 - p) * (1 - p);
+      const bounce = Math.abs(Math.sin(p * Math.PI * 3));
+
+      tX[1] = bcx + impactDX * 0.3;
+      tY[1] = GROUND_Y + 0.04 + 0.03 * rebound * bounce;
+      tZ[1] = bcz + impactDZ * 0.3;
+      tX[2] = bcx + impactDX * 0.64;
+      tY[2] = GROUND_Y + 0.05 + 0.09 * rebound * bounce;
+      tZ[2] = bcz + impactDZ * 0.64;
+      tX[3] = impactX;
+      tY[3] = GROUND_Y;
+      tZ[3] = impactZ;
       rate = 0;
     } else if (mode === 'LUNGE') {
       direct = true;
@@ -760,11 +798,8 @@ export class BossBelt {
     }
 
     // Slapped-on-ground dying vertical whip-rebound wave along the strap.
-    if (
-      (mode === 'STRIKE' || mode === 'REVERSE_STRIKE') &&
-      p > IMPACT_PROGRESS
-    ) {
-      const q2 = clamp((p - IMPACT_PROGRESS) / (1 - IMPACT_PROGRESS), 0, 1);
+    if (mode === 'STRIKE' || mode === 'REVERSE_STRIKE') {
+      const q2 = p;
       const decay = (1 - q2) * (1 - q2);
       const waveAmp = 0.2 * decay;
       if (waveAmp > 0.001) {
@@ -1037,7 +1072,7 @@ export class BossBelt {
     } else if (mode === 'SNAP_TELL') {
       prongTarget = -0.1 * Math.sin(p * Math.PI);
     } else if (mode === 'STRIKE' || mode === 'REVERSE_STRIKE') {
-      prongTarget = p > IMPACT_PROGRESS ? 0.06 * (1 - p) : -0.04;
+      prongTarget = 0.06 * (1 - p);
     }
     const prongK = step > 0 ? 1 - Math.exp(-18 * step) : 0;
     this.prongAngle += (prongTarget - this.prongAngle) * prongK;
@@ -1045,8 +1080,9 @@ export class BossBelt {
 
     this.updateBuckleGlow(step, mode, p, elapsed, flash);
 
-    // Crimson-fire ribbon trail while the belt is actively striking.
+    // Crimson-fire ribbon trail while the belt is whipping down or actively striking.
     const trailActive =
+      whipDownActive ||
       mode === 'STRIKE' ||
       mode === 'REVERSE_STRIKE' ||
       mode === 'LUNGE' ||

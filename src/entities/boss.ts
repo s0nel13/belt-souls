@@ -38,7 +38,7 @@ type MutableBossPose = { -readonly [K in keyof BossVisualPose]: BossVisualPose[K
 const BOSS_SOULS_AWARDED = 1500;
 const PHASE2_VISUAL_SEC = 2.2;
 const BELT_SPARK_INTERVAL_SEC = 0.16;
-const BELT_IMPACT_PROGRESS = 0.52;
+const BELT_IMPACT_PROGRESS = 0.0;
 const TWO_PI = Math.PI * 2;
 const LOCK_ON_ID = 'boss_overlook';
 
@@ -364,6 +364,7 @@ export class Boss {
       this.ai.phase,
       safeElapsed,
       this.ai.getHealPunishFlash(),
+      this.ai.beltPhase === 'REVERSE_WINDUP',
     );
 
     this.updateTelegraph(result, safeElapsed);

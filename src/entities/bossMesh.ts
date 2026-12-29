@@ -1212,14 +1212,27 @@ export class BossMeshRig {
       } else if (beltPhase === 'SNAP_TELL') {
         action.paused = true;
         action.timeScale = 1;
-        action.time = (0.3 + ease01(progress) * 0.08) * safeDuration;
+        if (progress < 0.58) {
+          const coil = ease01(progress / 0.58);
+          action.time = (0.3 + coil * 0.06) * safeDuration;
+        } else {
+          // Swing arm down during late SNAP_TELL so visual impact lands on frame 1 of STRIKE.
+          const down = ease01((progress - 0.58) / 0.42);
+          action.time = (0.36 + down * 0.22) * safeDuration;
+        }
       } else if (beltPhase === 'STRIKE' || beltPhase === 'REVERSE_STRIKE') {
         action.paused = false;
-        action.timeScale = 2.4;
+        action.timeScale = 2.0;
       } else if (beltPhase === 'REVERSE_WINDUP') {
         action.paused = true;
         action.timeScale = 1;
-        action.time = (0.38 + ease01(progress) * 0.04) * safeDuration;
+        if (progress < 0.68) {
+          const coil = ease01(progress / 0.68);
+          action.time = (0.32 + coil * 0.06) * safeDuration;
+        } else {
+          const down = ease01((progress - 0.68) / 0.32);
+          action.time = (0.38 + down * 0.20) * safeDuration;
+        }
       } else if (beltPhase === 'RECOVERY') {
         action.paused = true;
         action.timeScale = 1;
