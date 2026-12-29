@@ -66,6 +66,7 @@ const STAGGER_HEAVY_SEC = 0.62;
 const FOOTSTEP_WALK_SEC = 0.44;
 const FOOTSTEP_SPRINT_SEC = 0.3;
 const GLTF_FADE_SEC = 0.14;
+const GLTF_SNAPPY_FADE_SEC = 0.07;
 const GLTF_PLAYER_HEIGHT = 1.82;
 
 const ALL_ACTIONS: readonly InputAction[] = ['ROLL', 'ATTACK_LIGHT', 'ATTACK_HEAVY', 'HEAL'];
@@ -728,7 +729,15 @@ export class Player {
     rig.root.rotation.set(0, 0, 0);
     this.group.add(rig.root);
 
-    const handBone = rig.findBone(['DEF-hand.R', 'hand.R', 'RightHand', 'handslot.r']);
+    const handBone = rig.findBone([
+      'DEF-hand.R',
+      'DEF-handR',
+      'hand.R',
+      'handR',
+      'RightHand',
+      'handslot.r',
+      'handslotr',
+    ]);
     const socket = new THREE.Group();
     socket.name = 'GltfWeaponSocket';
     const socketParent: THREE.Object3D = handBone ?? rig.root;
@@ -739,6 +748,15 @@ export class Player {
       socket.position.set(0.33, 1.02, 0.06);
     }
     socket.add(this.swordGroup, this.hammerGroup);
+
+    // Reparented procedural weapons still carry their old handR transforms
+    // (rotation.x = PI pointed the blade straight down). Align them with the
+    // verified DEF-hand.R bone axes: +X = up, +Y = along fingers, +Z = forward.
+    // Anchors stay parented inside swordGroup/hammerGroup for ribbon trails.
+    this.swordGroup.position.set(0, 0.08, 0.02);
+    this.swordGroup.rotation.set(Math.PI * 0.5, 0, -Math.PI * 0.06);
+    this.hammerGroup.position.set(0, 0.08, 0.02);
+    this.hammerGroup.rotation.set(Math.PI * 0.5, 0, -Math.PI * 0.06);
 
     this.group.updateMatrixWorld(true);
     this.v3Base.setFromMatrixScale(socketParent.matrixWorld);
@@ -1696,6 +1714,27 @@ export class Player {
       if (!Number.isFinite(scale) || scale <= 0) scale = 1;
     }
 
+    const snappy =
+      key.startsWith('ATTACK_LIGHT') ||
+      key.startsWith('ATTACK_HEAVY') ||
+      key.startsWith('ROLL');
+    const fadeSec = snappy ? GLTF_SNAPPY_FADE_SEC : GLTF_FADE_SEC;
+
+    if (prev === next) {
+      // Consecutive combo hits reuse the same Sword_Attack clip action, so
+      // explicitly reset and replay it or hits 2/3 freeze at the final frame.
+      next.reset();
+      next.enabled = true;
+      next.setEffectiveWeight(1);
+      next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+      next.clampWhenFinished = !loop && clampAtEnd;
+      next.timeScale = scale;
+      next.paused = false;
+      next.play();
+      this.gltfAction = next;
+      return;
+    }
+
     next.reset();
     next.enabled = true;
     next.setEffectiveWeight(1);
@@ -1705,8 +1744,8 @@ export class Player {
     next.paused = false;
     next.play();
 
-    if (prev && prev !== next) {
-      prev.crossFadeTo(next, GLTF_FADE_SEC, false);
+    if (prev) {
+      prev.crossFadeTo(next, fadeSec, false);
     }
     this.gltfAction = next;
   }

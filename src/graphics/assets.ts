@@ -428,15 +428,19 @@ export async function loadGameAssets(
   return assets;
 }
 
+function normalizeNodeKey(name: string): string {
+  return name.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
 function findNamedNode(
   model: THREE.Object3D,
   candidates: readonly string[],
   preferBone: boolean,
 ): THREE.Object3D | null {
-  const needles = candidates
-    .map((candidate) => candidate.trim().toLowerCase())
+  const rawNeedles = candidates
+    .map((candidate) => candidate.trim())
     .filter((candidate) => candidate.length > 0);
-  if (needles.length === 0) return null;
+  if (rawNeedles.length === 0) return null;
 
   const nodes: THREE.Object3D[] = [];
   model.traverse((object) => {
@@ -446,20 +450,30 @@ function findNamedNode(
   const isPreferred = (node: THREE.Object3D): boolean =>
     preferBone ? node instanceof THREE.Bone : node instanceof THREE.Bone;
 
-  for (const needle of needles) {
+  // Exact matches: both literal lowercased names and GLTFLoader-sanitized keys
+  // (e.g. "DEF-hand.R" -> "DEF-handR", "handslot.r" -> "handslotr").
+  for (const candidate of rawNeedles) {
+    const lower = candidate.toLowerCase();
+    const key = normalizeNodeKey(candidate);
     let fallback: THREE.Object3D | null = null;
     for (const node of nodes) {
-      if (node.name.toLowerCase() !== needle) continue;
+      const nodeLower = node.name.toLowerCase();
+      const matches =
+        nodeLower === lower || (key.length > 0 && normalizeNodeKey(node.name) === key);
+      if (!matches) continue;
       if (isPreferred(node)) return node;
       if (!fallback) fallback = node;
     }
     if (fallback) return fallback;
   }
 
-  for (const needle of needles) {
+  // Substring matches on normalized keys so punctuation-insensitive names work.
+  for (const candidate of rawNeedles) {
+    const key = normalizeNodeKey(candidate);
+    if (key.length === 0) continue;
     let fallback: THREE.Object3D | null = null;
     for (const node of nodes) {
-      if (!node.name.toLowerCase().includes(needle)) continue;
+      if (!normalizeNodeKey(node.name).includes(key)) continue;
       if (isPreferred(node)) return node;
       if (!fallback) fallback = node;
     }

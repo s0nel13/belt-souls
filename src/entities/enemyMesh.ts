@@ -200,17 +200,35 @@ export class EnemyMeshRig {
       if (this.flashActive) object.material = this.flashMaterial;
     });
 
-    const socketR = this.createGltfSocket(rig, ['handslot.r', 'hand.r', 'RightHand']);
+    const socketR = this.createGltfSocket(rig, [
+      'handslot.r',
+      'handslotr',
+      'hand.r',
+      'handr',
+      'RightHand',
+    ]);
     socketR.add(this.weaponGroup);
+    // Reset the procedural handR transform (rotation.x = PI). handslot.r axes:
+    // +X = -X, +Y = forward (+Z), +Z = up (+Y). Weapons are modelled along +Y,
+    // so identity rotation points the blade forward out of the fist.
+    this.weaponGroup.position.set(0, 0.04, 0);
+    this.weaponGroup.rotation.set(0, 0, 0);
     this.fitGltfSocketToWorldScale(socketR);
 
     if (this.hasShield || this.isFast) {
-      const socketL = this.createGltfSocket(rig, ['handslot.l', 'hand.l', 'LeftHand']);
+      const socketL = this.createGltfSocket(rig, [
+        'handslot.l',
+        'handslotl',
+        'hand.l',
+        'handl',
+        'LeftHand',
+      ]);
       if (this.hasShield && shieldGltf) {
         const shield = cloneStaticProp(shieldGltf, GLTF_SHIELD_HEIGHT);
         shield.name = 'GltfKiteShield';
-        shield.position.set(0, 0.06, 0.04);
-        shield.rotation.set(0, Math.PI, 0);
+        // handslot.l: +Y = forward, +Z = up; stand the kite shield upright.
+        shield.position.set(0, 0.08, 0.02);
+        shield.rotation.set(Math.PI * 0.5, 0, 0);
         socketL.add(shield);
         shield.traverse((object) => {
           if (!(object instanceof THREE.Mesh)) return;

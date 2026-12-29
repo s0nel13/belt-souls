@@ -354,6 +354,7 @@ export class RoadToBossLevel {
 
   private readonly ownedGeometries = new Set<THREE.BufferGeometry>();
   private readonly ownedMaterials: THREE.Material[] = [];
+  private readonly ownedTextures: THREE.Texture[] = [];
 
   private readonly ashPositions: Float32Array;
   private readonly ashDriftX: Float32Array;
@@ -795,6 +796,10 @@ export class RoadToBossLevel {
       if (material) material.dispose();
     }
     this.ownedMaterials.length = 0;
+    for (let i = 0; i < this.ownedTextures.length; i++) {
+      this.ownedTextures[i]?.dispose();
+    }
+    this.ownedTextures.length = 0;
     for (let i = 0; i < this.clonedPropGroups.length; i++) {
       this.clonedPropGroups[i]?.removeFromParent();
     }
@@ -3261,6 +3266,27 @@ export class RoadToBossLevel {
     }
   }
 
+  private createAshTexture(): THREE.Texture | null {
+    if (typeof document === 'undefined') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.clearRect(0, 0, 64, 64);
+    const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gradient.addColorStop(0, 'rgba(255,255,255,1)');
+    gradient.addColorStop(0.45, 'rgba(255,255,255,0.65)');
+    gradient.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 64, 64);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.needsUpdate = true;
+    this.ownedTextures.push(texture);
+    return texture;
+  }
+
   private buildAsh(): {
     positions: Float32Array;
     driftX: Float32Array;
@@ -3292,13 +3318,16 @@ export class RoadToBossLevel {
     attribute.setUsage(THREE.DynamicDrawUsage);
     geometry.setAttribute('position', attribute);
 
+    const ashMap = this.createAshTexture();
     const material = this.trackMaterial(
       new THREE.PointsMaterial({
-        color: 0xb4bcc9,
-        size: 0.11,
+        color: 0xb0b8c4,
+        size: 0.16,
         sizeAttenuation: true,
+        map: ashMap,
+        alphaTest: 0.01,
         transparent: true,
-        opacity: 0.62,
+        opacity: 0.48,
         depthWrite: false,
         blending: THREE.NormalBlending,
       }),

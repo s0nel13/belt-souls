@@ -127,10 +127,12 @@ export class MaterialLibrary {
 
     this.woodProp = this.track(
       new THREE.MeshStandardMaterial({
-        color: 0x6b4b34,
+        color: 0x423023,
         metalness: 0.0,
-        roughness: 0.88,
-        envMapIntensity: 0.4,
+        roughness: 0.9,
+        bumpMap: textures.leatherBump,
+        bumpScale: 0.04,
+        envMapIntensity: 0.25,
       }),
     );
 
