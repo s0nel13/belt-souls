@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { BOSS_CONSTANTS, LEVEL_CONSTANTS, PLAYER_CONSTANTS } from '../src/core/constants';
+import { isTargetInAttackArc } from '../src/combat/weapons';
 import type { Vec3 } from '../src/core/types';
 import { BossAI, type BossAIStepResult } from '../src/entities/bossAI';
 
@@ -81,7 +83,7 @@ describe('BELT_AOE_SLAM 5-phase state machine', () => {
     expect(ai.activeAttack).toBe('BELT_AOE_SLAM');
     expect(ai.getTelemetry().beltPhase).toBe('WINDUP');
     expect(started.result.telegraphMode).toBe('WINDUP');
-    expect(started.result.telegraphArcDeg).toBe(240);
+    expect(started.result.telegraphArcDeg).toBe(360);
     expect(started.result.beltHoldStartedSec).toBeNull();
     const windupStart = time;
 
@@ -89,7 +91,7 @@ describe('BELT_AOE_SLAM 5-phase state machine', () => {
     expect(hold.time - windupStart).toBeCloseTo(0.4, 6);
     expect(hold.result.beltHoldStartedSec).toBeCloseTo(1.75, 6);
     expect(hold.result.telegraphMode).toBe('HOLD');
-    expect(hold.result.telegraphArcDeg).toBe(240);
+    expect(hold.result.telegraphArcDeg).toBe(360);
     expect(ai.currentHoldSec).toBeCloseTo(1.75, 6);
     expect(ai.getTelemetry().state).toBe('ATTACK');
     expect(ai.getTelemetry().activeAttack).toBe('BELT_AOE_SLAM');
@@ -126,13 +128,34 @@ describe('BELT_AOE_SLAM 5-phase state machine', () => {
     expect(hit?.knockback).toBe(8.5);
     expect(hit?.hitstopMs).toBe(65);
     expect(hit?.isHeavy).toBe(true);
-    expect(hit?.reach).toBe(6.8);
-    expect(hit?.arcDeg).toBe(240);
+    expect(hit?.reach).toBe(36);
+    expect(hit?.reach).toBe(BOSS_CONSTANTS.BELT_SLAM.RADIUS);
+    expect(hit?.arcDeg).toBe(360);
     expect(hit?.attackId).toBeGreaterThan(0);
     expect(hit?.origin.x).toBeCloseTo(ai.position.x, 6);
     expect(hit?.origin.y).toBeCloseTo(ai.position.y, 6);
     expect(hit?.origin.z).toBeCloseTo(ai.position.z, 6);
     expect(hit?.yaw).toBeCloseTo(ai.yaw, 6);
+    // A player at the far opposite edge of the 18 m arena is still hit.
+    if (hit) {
+      const farEdgePlayer = {
+        x: hit.origin.x + LEVEL_CONSTANTS.ARENA_RADIUS * 2,
+        z: hit.origin.z,
+      };
+      expect(
+        Math.hypot(farEdgePlayer.x - hit.origin.x, farEdgePlayer.z - hit.origin.z),
+      ).toBeLessThanOrEqual(hit.reach);
+      expect(
+        isTargetInAttackArc(
+          hit.origin,
+          hit.yaw,
+          farEdgePlayer,
+          PLAYER_CONSTANTS.RADIUS,
+          hit.reach,
+          hit.arcDeg,
+        ),
+      ).toBe(true);
+    }
     const strikeStart = strike.time;
     time = strike.time;
 
@@ -184,8 +207,25 @@ describe('BELT_AOE_SLAM 5-phase state machine', () => {
     expect(strike.result.telegraphArcDeg).toBe(360);
     expect(strike.result.activeHit?.arcDeg).toBe(360);
     expect(strike.result.activeHit?.damage).toBe(50);
-    expect(strike.result.activeHit?.reach).toBe(6.8);
+    expect(strike.result.activeHit?.reach).toBe(36);
     expect(strike.result.activeHit?.hitstopMs).toBe(65);
+    const p2Hit = strike.result.activeHit;
+    if (p2Hit) {
+      const farEdgePlayer = {
+        x: p2Hit.origin.x + LEVEL_CONSTANTS.ARENA_RADIUS * 2,
+        z: p2Hit.origin.z,
+      };
+      expect(
+        isTargetInAttackArc(
+          p2Hit.origin,
+          p2Hit.yaw,
+          farEdgePlayer,
+          PLAYER_CONSTANTS.RADIUS,
+          p2Hit.reach,
+          p2Hit.arcDeg,
+        ),
+      ).toBe(true);
+    }
     expect(rng.calls).toBe(2);
   });
 
@@ -399,7 +439,7 @@ describe('Phase 2 transition and reverse whip', () => {
     expect(secondHit?.attackId).not.toBe(firstAttackId);
     expect(secondHit?.attackId).toBeGreaterThan(firstAttackId);
     expect(secondHit?.damage).toBe(38);
-    expect(secondHit?.reach).toBe(6.8);
+    expect(secondHit?.reach).toBe(36);
     expect(secondHit?.arcDeg).toBe(360);
 
     const lockedReverseYaw = ai.yaw;

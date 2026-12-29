@@ -1,23 +1,24 @@
 import * as THREE from 'three';
-import { BOSS_CONSTANTS, clamp } from '../core/constants';
+import { BOSS_CONSTANTS, LEVEL_CONSTANTS, clamp } from '../core/constants';
 import type { Vec3 } from '../core/types';
 
 /**
  * Floor telegraph for the boss belt AoE slam.
  * A flat polygon-offset plane at y = 0.04 with a custom NaN-safe sector
- * shader clipped to ±uArcRad/2 around local +Z (boss forward).
+ * shader clipped to ±uArcRad/2 around local +Z (boss forward). Defaults to a
+ * full-arena circle (18 m radius) centered on the boss arena.
  * Modes:
  *   NONE   — discarded / hidden
- *   WINDUP — dim ember arc fading in smoothly
- *   HOLD   — pulsing dark ember / amber fill with contracting tension ring
- *   SNAP   — blinding HDR crimson flash + crisp outer arc contour
- *   STRIKE — fast expanding shockwave that fades out
+ *   WINDUP — dark-crimson full-arena veil with contracting tension rings
+ *   HOLD   — pulsing crimson veil + jagged arena rim + contracting rings
+ *   SNAP   — sharp bright crimson rim + luminous floor pulse
+ *   STRIKE — fast expanding fiery shockwave sweeping center -> arena rim
  */
 
 export type TelegraphMode = 'NONE' | 'WINDUP' | 'HOLD' | 'SNAP' | 'STRIKE';
 
 const FLOOR_Y = 0.04;
-const BASE_RADIUS = BOSS_CONSTANTS.BELT_SLAM.RADIUS;
+const BASE_RADIUS = LEVEL_CONSTANTS.ARENA_RADIUS;
 
 const MODE_VALUES: Readonly<Record<TelegraphMode, number>> = Object.freeze({
   NONE: 0,
@@ -99,16 +100,16 @@ const FRAGMENT_SHADER = /* glsl */ `
       fullCircle
     );
 
-    // Jagged procedural rim with slow crawl.
+    // Jagged procedural arena rim with slow crawl.
     float n1 = fbm(vec2(ang * 2.6, r * 4.2) + vec2(time * 0.12, -time * 0.34));
     float n2 = valueNoise(vec2(ang * 9.0, r * 7.0) + vec2(-time * 0.5, time * 0.25));
-    float rim = 0.93 + (n1 - 0.5) * 0.055 + (n2 - 0.5) * 0.02;
-    rim = clamp(rim, 0.80, 0.985);
+    float rim = 0.955 + (n1 - 0.5) * 0.05 + (n2 - 0.5) * 0.028;
+    rim = clamp(rim, 0.90, 0.992);
 
-    float radialMask = 1.0 - smoothstep(rim - 0.022, rim + 0.006, r);
+    float radialMask = 1.0 - smoothstep(rim - 0.022, rim + 0.004, r);
     float outerContour =
-      smoothstep(rim - 0.036, rim - 0.012, r) *
-      (1.0 - smoothstep(rim - 0.004, rim + 0.012, r));
+      smoothstep(rim - 0.044, rim - 0.012, r) *
+      (1.0 - smoothstep(rim - 0.004, rim + 0.010, r));
     float sideContour =
       (1.0 - fullCircle) *
       (1.0 - smoothstep(0.0, 0.032, abs(absAng - (halfArc - 0.02)))) *
@@ -116,50 +117,66 @@ const FRAGMENT_SHADER = /* glsl */ `
       radialMask;
     float baseMask = clamp(angMask * radialMask, 0.0, 1.0);
 
+    // Perimeter notches reinforce "the whole arena is the danger zone".
+    float rimNotches = smoothstep(
+      0.72,
+      0.98,
+      valueNoise(vec2(ang * 24.0, 4.0) + vec2(0.0, time * 0.35))
+    );
+
     vec3 color = vec3(0.0);
     float alpha = 0.0;
 
     if (mode < 1.5) {
-      // WINDUP: dim ember/amber arc fading in smoothly.
+      // WINDUP: subtle dark-crimson veil across all 18 m + contracting rings.
       float fade = smoothstep(0.0, 1.0, prog);
-      float fill = mix(0.55, 1.0, 1.0 - smoothstep(0.15, rim, r));
-      float shimmer = 0.85 + 0.15 * sin(time * 3.2 + r * 10.0 + n1 * 4.0);
-      vec3 cDark = vec3(0.55, 0.15, 0.04);
-      vec3 cAmber = vec3(1.0, 0.48, 0.12);
-      color = mix(cDark, cAmber, clamp(n1 * 0.8 + 0.15, 0.0, 1.0));
-      color *= 0.60 + 0.35 * shimmer;
-      color += cAmber * outerContour * 0.9;
-      float a = fill * 0.30 + outerContour * 0.55 + sideContour * 0.35;
-      alpha = baseMask * clamp(a, 0.0, 1.0) * fade * shimmer * (0.75 + 0.25 * strength);
+      float pulse = 0.5 + 0.5 * sin(time * (3.4 + 1.4 * strength));
+      float ringR = mix(0.90, 0.20, prog);
+      float ring = exp(-abs(r - ringR) * 20.0);
+      float ring2 = exp(-abs(r - ringR * 0.68) * 26.0) * 0.6;
+      vec3 cDark = vec3(0.34, 0.025, 0.035);
+      vec3 cCrimson = vec3(1.0, 0.118, 0.165);
+      float heat = clamp(n1 * 0.42 + ring * 0.8 + prog * 0.22, 0.0, 1.0);
+      color = mix(cDark, cCrimson, heat) * (0.65 + 0.4 * pulse);
+      color += cCrimson * outerContour * (0.9 + 0.4 * pulse) * (0.7 + 0.6 * rimNotches);
+      float veil = (1.0 - smoothstep(0.1, rim, r)) * (0.55 + 0.45 * n1);
+      float a =
+        veil * 0.40 +
+        ring * 0.38 +
+        ring2 * 0.22 +
+        outerContour * 0.68 * (0.6 + 0.5 * rimNotches);
+      alpha =
+        baseMask *
+        clamp(a, 0.0, 1.0) *
+        fade *
+        (0.78 + 0.22 * pulse) *
+        (0.8 + 0.2 * strength);
     } else if (mode < 2.5) {
-      // HOLD: pulsing dark ember / amber with contracting tension ring.
-      float pulseWave = 0.5 + 0.5 * sin(time * (4.6 + 2.2 * strength) - prog * 5.0);
-      float ringR = mix(0.92, 0.24, prog);
-      float ring = exp(-abs(r - ringR) * 26.0);
-      float innerRing = exp(-abs(r - ringR * 0.76) * 34.0) * 0.5;
-      float ticks = smoothstep(
-        0.65,
-        0.95,
-        valueNoise(vec2(ang * 16.0, 2.0) + vec2(0.0, time * 0.4))
-      );
-      vec3 cDeep = vec3(0.50, 0.12, 0.03);
-      vec3 cAmber = vec3(1.0, 0.45, 0.10);
+      // HOLD: pulsing dark-crimson veil + jagged arena rim + contracting rings.
+      float pulseWave = 0.5 + 0.5 * sin(time * (4.8 + 2.4 * strength) - prog * 5.0);
+      float ringR = mix(0.92, 0.18, prog);
+      float ring = exp(-abs(r - ringR) * 22.0);
+      float innerRing = exp(-abs(r - ringR * 0.74) * 30.0) * 0.65;
+      float ring3 = exp(-abs(r - ringR * 0.42) * 34.0) * 0.35 * smoothstep(0.25, 0.6, prog);
+      vec3 cDeep = vec3(0.42, 0.035, 0.045);
+      vec3 cCrimson = vec3(1.0, 0.118, 0.165);
+      vec3 cAmber = vec3(1.0, 0.46, 0.28);
       float heat = clamp(
-        ring * 0.9 + innerRing + n1 * 0.35 + prog * 0.22 + ticks * 0.15,
+        ring * 0.85 + innerRing + n1 * 0.32 + prog * 0.25,
         0.0,
         1.0
       );
-      color = mix(cDeep, cAmber, heat);
-      color *= 0.75 + 0.55 * pulseWave;
-      color += cAmber * outerContour * (1.3 + 0.5 * pulseWave);
-      color += cAmber * sideContour * 0.8;
-      float fill = (1.0 - smoothstep(0.12, rim, r)) * (0.45 + 0.55 * n1);
+      color = mix(cDeep, cCrimson, heat) * (0.72 + 0.55 * pulseWave);
+      color += mix(cCrimson, cAmber, 0.35) * ring * 0.8;
+      color += cCrimson * outerContour * (1.25 + 0.65 * pulseWave) * (0.7 + 0.55 * rimNotches);
+      color += cCrimson * sideContour * 0.8;
+      float veil = (1.0 - smoothstep(0.1, rim, r)) * (0.5 + 0.5 * n1);
       float a =
-        fill * 0.34 +
-        ring * 0.46 +
-        innerRing * 0.30 +
-        ticks * 0.16 +
-        outerContour * 0.75 +
+        veil * 0.42 +
+        ring * 0.44 +
+        innerRing * 0.28 +
+        ring3 * 0.16 +
+        outerContour * 0.78 * (0.65 + 0.45 * rimNotches) +
         sideContour * 0.50;
       alpha =
         baseMask *
@@ -167,31 +184,44 @@ const FRAGMENT_SHADER = /* glsl */ `
         (0.72 + 0.34 * pulseWave) *
         clamp(0.65 + 0.45 * strength, 0.6, 1.6);
     } else if (mode < 3.5) {
-      // SNAP: sudden HDR crimson flash + crisp contour for bloom.
-      float snapDecay = 1.0 - 0.30 * prog;
-      float hot = max(0.4, strength) * (1.9 + 1.9 * snapDecay);
+      // SNAP: sharp bright crimson arena rim + luminous floor pulse.
+      float snapDecay = 1.0 - 0.25 * prog;
+      float hot = max(0.45, strength) * (2.1 + 1.9 * snapDecay);
+      float flashPulse = 0.5 + 0.5 * sin(time * 30.0);
       vec3 crimson = vec3(1.0, 0.118, 0.165);
-      vec3 hotCrimson = vec3(1.0, 0.46, 0.36);
-      float fill = (1.0 - smoothstep(0.06, rim, r)) * (0.5 + 0.5 * n1);
-      float core = exp(-r * 2.1);
-      color = crimson * hot * (fill * 0.55 + core * 0.22);
-      color += mix(crimson, hotCrimson, 0.55) * outerContour * (2.6 + 2.2 * snapDecay);
+      vec3 hotCrimson = vec3(1.0, 0.48, 0.40);
+      float fill = (1.0 - smoothstep(0.05, rim, r)) * (0.45 + 0.55 * n1);
+      float core = exp(-r * 2.0);
+      color = crimson * hot * (fill * 0.60 + core * 0.24);
+      color += crimson * hot * 0.32 * (1.0 - smoothstep(0.0, rim, r));
+      color += mix(crimson, hotCrimson, 0.6) * outerContour * (3.0 + 2.4 * snapDecay);
+      color += crimson * rimNotches * outerContour * 2.0;
       color += hotCrimson * sideContour * (2.0 + 1.5 * snapDecay);
-      color += vec3(1.0, 0.78, 0.66) * exp(-abs(r - rim + 0.02) * 70.0) * 1.6 * snapDecay;
-      float a = fill * 0.66 + outerContour * 0.95 + sideContour * 0.85 + core * 0.25;
-      alpha = baseMask * clamp(a, 0.0, 1.0);
+      color += vec3(1.0, 0.80, 0.70) * exp(-abs(r - rim + 0.025) * 85.0) * 2.0 * snapDecay;
+      float a =
+        fill * 0.68 +
+        outerContour * 0.96 +
+        sideContour * 0.85 +
+        core * 0.25;
+      alpha = baseMask * clamp(a, 0.0, 1.0) * (0.88 + 0.12 * flashPulse);
     } else {
-      // STRIKE: rapid expanding shockwave that fades out.
+      // STRIKE: blazing fiery-crimson shockwave expanding center -> arena rim.
       float fade = 1.0 - prog;
-      float shockR = mix(0.16, 1.04, prog);
-      float shock = exp(-abs(r - shockR) * 15.0);
-      float residual = (1.0 - smoothstep(0.08, rim, r)) * fade * fade;
-      vec3 crimson = vec3(1.0, 0.16, 0.11);
+      float shockR = mix(0.04, 1.02, prog);
+      float shock = exp(-abs(r - shockR) * 12.0);
+      float shockCore = exp(-abs(r - shockR) * 26.0);
+      float residual = (1.0 - smoothstep(0.06, rim, r)) * fade * fade;
+      vec3 crimson = vec3(1.0, 0.118, 0.165);
       vec3 fire = vec3(1.0, 0.56, 0.20);
-      color = mix(crimson, fire, clamp(shock * 0.55 + n1 * 0.25, 0.0, 1.0));
-      color *= 0.75 + 2.3 * shock + residual * 1.2;
-      color += fire * outerContour * shock * 2.2;
-      float a = shock * 0.90 + residual * 0.50 + outerContour * shock * 0.50;
+      float mixK = clamp(shockCore * 0.60 + n1 * 0.25, 0.0, 1.0);
+      color = mix(crimson, fire, mixK);
+      color *= 0.80 + 2.5 * shock + shockCore * 0.8 + residual * 1.35;
+      color += fire * outerContour * shock * 2.4;
+      float a =
+        shock * 0.92 +
+        shockCore * 0.40 +
+        residual * 0.52 +
+        outerContour * shock * 0.55;
       alpha =
         baseMask *
         clamp(a, 0.0, 1.0) *

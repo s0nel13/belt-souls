@@ -31,7 +31,7 @@ const SAMPLE_COUNT = SEGMENT_COUNT + 1;
 const MIN_Y = 0.08;
 const HAND_SIDE = 0.92;
 const HAND_FWD = 0.35;
-const TRAIL_COLOR = 0xff4822;
+const TRAIL_COLOR = 0xff2a10;
 const BUCKLE_BASE_COLOR = 0xd49b4b;
 const BUCKLE_AMBER = 0xffae42;
 const BUCKLE_ORANGE = 0xff9a34;
@@ -327,9 +327,9 @@ export class BossBelt {
       const sin1 = Math.sin(theta1);
       const cos1 = Math.cos(theta1);
 
-      const r1 = 1.95;
-      const r2 = 3.75;
-      const r3 = 5.55;
+      const r1 = 2.8;
+      const r2 = 6.4;
+      const r3 = 11.6;
       const isReverse = mode === 'REVERSE_STRIKE';
       const tipY = isReverse
         ? lerp(0.55, 2.05, sweep)
@@ -475,7 +475,7 @@ export class BossBelt {
       if (!seg) continue;
       seg.group.position.set((a.x + b.x) * 0.5, (a.y + b.y) * 0.5, (a.z + b.z) * 0.5);
       seg.group.quaternion.copy(this.segQuat);
-      seg.group.scale.set(1, 1, clamp(len / SEGMENT_LENGTH, 0.35, 1.95));
+      seg.group.scale.set(1, 1, clamp(len / SEGMENT_LENGTH, 0.35, 2.2));
     }
 
     // Buckle at the tip of the belt.

@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { BOSS_CONSTANTS, clamp, clampDelta, normalizeAngle } from '../core/constants';
+import {
+  BOSS_CONSTANTS,
+  LEVEL_CONSTANTS,
+  clamp,
+  clampDelta,
+  normalizeAngle,
+} from '../core/constants';
 import type {
   Vec3,
   DamagePayload,
@@ -381,9 +387,9 @@ export class Boss {
 
   private updateTelegraph(result: BossAIStepResult | null, elapsedSec: number): void {
     this.telegraph.setTransform(
-      this.ai.position,
-      this.ai.yaw,
-      BOSS_CONSTANTS.BELT_SLAM.RADIUS,
+      LEVEL_CONSTANTS.ARENA_CENTER,
+      0,
+      LEVEL_CONSTANTS.ARENA_RADIUS,
     );
     if (!result) {
       this.telegraph.setState(this.phaseArcDeg(), 'NONE', 0, 0, elapsedSec);
@@ -452,6 +458,26 @@ export class Boss {
 
     this.scratchVfxPos.set(pos.x + fwdX * 2.6, 0.05, pos.z + fwdZ * 2.6);
     this.pools.spawnDust(this.scratchVfxPos, 14, 2.2);
+
+    // Dramatic arena-wide shockwave burst: dust ring around the boss and a
+    // fiery spark plume at the buckle tip.
+    this.scratchVfxPos.set(pos.x, 0.05, pos.z);
+    this.pools.spawnDust(this.scratchVfxPos, 18, 3.2);
+    this.pools.spawnSparks(this.scratchBuckle, 24, isReverse ? 0xff5a22 : 0xffa040);
+    this.scratchVfxPos.set(this.scratchBuckle.x, 0.06, this.scratchBuckle.z);
+    this.pools.spawnDust(this.scratchVfxPos, 14, 2.6);
+
+    for (let i = 0; i < 10; i++) {
+      const angle = (i / 10) * TWO_PI + yaw;
+      const ringR = 2.8 + (i % 2) * 2.4;
+      this.scratchVfxPos.set(
+        pos.x + Math.sin(angle) * ringR,
+        0.06,
+        pos.z + Math.cos(angle) * ringR,
+      );
+      this.pools.spawnDust(this.scratchVfxPos, 4, 1.8);
+      this.pools.spawnSparks(this.scratchVfxPos, 4, isReverse ? 0xff5a22 : 0xff7a2a);
+    }
 
     const halfArc = ((result.telegraphArcDeg * Math.PI) / 180) * 0.5;
     const sweepSign = isReverse ? 1 : -1;
