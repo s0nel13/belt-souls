@@ -846,9 +846,9 @@ export class Player {
     this.estusFlask.removeFromParent();
     estusSocket.add(this.estusFlask);
     // In Drink_Flask, LeftHand local +Y aligns with the upright/pouring flask neck.
-    this.estusFlask.position.set(0, 0.04, 0);
+    this.estusFlask.position.set(0, 0.01, 0);
     this.estusFlask.rotation.set(0, 0, 0);
-    this.estusFlask.scale.set(1, 1, 1);
+    this.estusFlask.scale.set(0.88, 0.88, 0.88);
     this.fitGltfSocketScale(estusSocket);
     this.estusFlask.visible = false;
 
