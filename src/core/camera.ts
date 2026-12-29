@@ -29,8 +29,13 @@ const MIN_PITCH = -0.42;
 const MAX_PITCH = 1.05;
 const MOUSE_RADIANS_PER_PIXEL = 0.0022;
 const LOCK_ON_RANGE_MULT = 1.15;
-const LOCK_ON_YAW_RATE = 8.5;
-const LOCK_ON_PITCH_TARGET = 0.04;
+const LOCK_ON_YAW_RATE = 4.0;
+const LOCK_ON_PITCH_TARGET = 0.06;
+const LOCK_ON_LOOKAHEAD_RATE = 5.0;
+const LOCK_ON_POS_RATE = 8.5;
+const UNLOCKED_POS_RATE = 18.0;
+const LOCK_ON_LOOK_RATE = 8.0;
+const UNLOCKED_LOOK_RATE = 20.0;
 const TRAUMA_DECAY_PER_SEC = 1.65;
 
 function finiteOr(value: number, fallback: number): number {
@@ -50,9 +55,12 @@ export class ThirdPersonCamera {
   private hasLockedTargetPos = false;
   private readonly lockedTargetPos: Vec3 = { x: 0, y: 0, z: 0 };
   private lockedTargetHeight = 1.8;
+  private smoothedLookAhead = 0.85;
 
   // Reused scratch objects (zero per-frame allocations).
   private readonly smoothedPlayer = new THREE.Vector3();
+  private readonly smoothedCamPos = new THREE.Vector3();
+  private readonly smoothedLookPoint = new THREE.Vector3();
   private readonly focus = new THREE.Vector3();
   private readonly desired = new THREE.Vector3();
   private readonly clamped = new THREE.Vector3();
@@ -94,9 +102,12 @@ export class ThirdPersonCamera {
     this.elapsedSec = 0;
     this.lockOnId = null;
     this.hasLockedTargetPos = false;
+    this.smoothedLookAhead = 0.85;
     this.smoothedPlayer.set(px, py, pz);
     this.initialized = true;
     this.placeCamera(px, py, pz);
+    this.smoothedCamPos.copy(this.camera.position);
+    this.smoothedLookPoint.copy(this.lookPoint);
   }
 
   toggleLockOn(playerPos: Vec3, candidates: readonly LockOnTarget[]): void {
@@ -176,9 +187,12 @@ export class ThirdPersonCamera {
 
     if (!this.initialized) {
       this.smoothedPlayer.set(px, py, pz);
+      this.placeCamera(px, py, pz);
+      this.smoothedCamPos.copy(this.camera.position);
+      this.smoothedLookPoint.copy(this.lookPoint);
       this.initialized = true;
     } else if (step > 0) {
-      const followLerp = 1 - Math.exp(-14 * step);
+      const followLerp = 1 - Math.exp(-12 * step);
       this.smoothedPlayer.x += (px - this.smoothedPlayer.x) * followLerp;
       this.smoothedPlayer.y += (py - this.smoothedPlayer.y) * followLerp;
       this.smoothedPlayer.z += (pz - this.smoothedPlayer.z) * followLerp;
@@ -211,12 +225,15 @@ export class ThirdPersonCamera {
     if (lockedTarget) {
       const dx = lockedTarget.position.x - px;
       const dz = lockedTarget.position.z - pz;
-      if (Math.hypot(dx, dz) > 1e-4) {
+      const dist = Math.hypot(dx, dz);
+      if (dist > 0.25) {
         const desiredYaw = Math.atan2(dx, dz);
-        const turnLerp = step > 0 ? 1 - Math.exp(-LOCK_ON_YAW_RATE * step) : 1;
+        // Ease yaw speed down slightly when circling very close so the camera never whips 180° in one step.
+        const closeDamp = clamp(dist / 2.4, 0.35, 1.0);
+        const turnLerp = step > 0 ? 1 - Math.exp(-LOCK_ON_YAW_RATE * closeDamp * step) : 1;
         this.yawRad = normalizeAngle(this.yawRad + angleDiff(this.yawRad, desiredYaw) * turnLerp);
       }
-      const pitchLerp = step > 0 ? 1 - Math.exp(-5 * step) : 1;
+      const pitchLerp = step > 0 ? 1 - Math.exp(-3.2 * step) : 1;
       this.pitchRad += (LOCK_ON_PITCH_TARGET - this.pitchRad) * pitchLerp;
     } else {
       this.yawRad = normalizeAngle(this.yawRad - safeDx * MOUSE_RADIANS_PER_PIXEL * sens);
@@ -237,15 +254,18 @@ export class ThirdPersonCamera {
       this.smoothedPlayer.z,
     );
 
-    // Frame the player (and bias the look point toward the locked target).
-    let lookAhead = 0.85;
+    // Frame the player (and smoothly ease the look point toward the locked target).
+    let targetLookAhead = 0.85;
     if (lockedTarget) {
       const distToTarget = Math.hypot(
         lockedTarget.position.x - px,
         lockedTarget.position.z - pz,
       );
-      lookAhead = clamp(distToTarget * 0.32, 1.1, 4.6);
+      targetLookAhead = clamp(distToTarget * 0.3, 1.0, 4.2);
     }
+    const lookAheadLerp = step > 0 ? 1 - Math.exp(-LOCK_ON_LOOKAHEAD_RATE * step) : 1;
+    this.smoothedLookAhead += (targetLookAhead - this.smoothedLookAhead) * lookAheadLerp;
+    const lookAhead = this.smoothedLookAhead;
 
     const fx = Math.sin(this.yawRad);
     const fz = Math.cos(this.yawRad);
@@ -280,6 +300,18 @@ export class ThirdPersonCamera {
 
     this.lookPoint.set(this.focus.x + fx * lookAhead, this.focus.y + 0.1, this.focus.z + fz * lookAhead);
 
+    if (step > 0) {
+      const posRate = lockedTarget ? LOCK_ON_POS_RATE : UNLOCKED_POS_RATE;
+      const lookRate = lockedTarget ? LOCK_ON_LOOK_RATE : UNLOCKED_LOOK_RATE;
+      const posLerp = 1 - Math.exp(-posRate * step);
+      const lookLerp = 1 - Math.exp(-lookRate * step);
+      this.smoothedCamPos.lerp(this.clamped, posLerp);
+      this.smoothedLookPoint.lerp(this.lookPoint, lookLerp);
+    } else {
+      this.smoothedCamPos.copy(this.clamped);
+      this.smoothedLookPoint.copy(this.lookPoint);
+    }
+
     const shake = this.trauma * this.trauma;
     const shakeX = Math.sin(this.elapsedSec * 47.3 + 1.7) * 0.11 * shake;
     const shakeY = Math.sin(this.elapsedSec * 41.9 + 0.3) * 0.09 * shake;
@@ -287,11 +319,11 @@ export class ThirdPersonCamera {
     const shakeRoll = Math.sin(this.elapsedSec * 39.7 + 0.6) * 0.035 * shake;
 
     this.camera.position.set(
-      this.clamped.x + shakeX,
-      this.clamped.y + shakeY,
-      this.clamped.z + shakeZ,
+      this.smoothedCamPos.x + shakeX,
+      this.smoothedCamPos.y + shakeY,
+      this.smoothedCamPos.z + shakeZ,
     );
-    this.camera.lookAt(this.lookPoint);
+    this.camera.lookAt(this.smoothedLookPoint);
     this.camera.rotation.z += shakeRoll;
 
     this.camera.updateMatrixWorld();

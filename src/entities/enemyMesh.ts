@@ -376,7 +376,9 @@ export class EnemyMeshRig {
   ): void {
     const cloakRoot = new THREE.Group();
     cloakRoot.name = 'gltfCapeRoot';
-    cloakRoot.position.set(0, 0.14, -0.17);
+    // Seat curved cylinder cape flush against the knight's back armor plate.
+    cloakRoot.position.set(0, 0.17, 0.06);
+    cloakRoot.scale.set(0.86, 0.96, 0.72);
     socket.add(cloakRoot);
     let parent: THREE.Object3D = cloakRoot;
     const span = Math.PI * (this.isFast ? 0.8 : 0.9);

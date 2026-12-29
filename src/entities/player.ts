@@ -772,9 +772,12 @@ export class Player {
     this.fitGltfSocketScale(cloakSocket);
     this.cloakRoot.removeFromParent();
     cloakSocket.add(this.cloakRoot);
-    this.cloakRoot.position.set(0, spineBone ? 0.14 : 1.35, -0.17);
+    // Cloak cylinder arc sits at -radius (~ -0.24 m) from cloakRoot center, so
+    // placing cloakRoot slightly forward inside the torso seats the fabric flush
+    // against the knight's back armor plate with zero floating gap.
+    this.cloakRoot.position.set(0, spineBone ? 0.17 : 1.38, spineBone ? 0.07 : -0.02);
     this.cloakRoot.rotation.set(0, 0, 0);
-    this.cloakRoot.scale.set(1, 1, 1);
+    this.cloakRoot.scale.set(0.86, 0.96, 0.72);
 
     this.gltfAction = null;
     this.gltfActionKey = '';
@@ -2024,9 +2027,9 @@ export class Player {
   ): void {
     const speedFrac = clamp(speed / PLAYER_CONSTANTS.SPRINT_SPEED, 0, 1);
     const targetSway =
-      0.12 +
-      speedFrac * 0.45 +
-      (state === 'STAGGERED' ? 0.35 : 0) +
+      0.04 +
+      speedFrac * 0.34 +
+      (state === 'STAGGERED' ? 0.28 : 0) +
       (state === 'DEAD' ? -0.1 : 0);
     this.cloakSway = damp(this.cloakSway, targetSway, 9, step);
     this.cloakTuck = damp(this.cloakTuck, tuckTarget, 16, step);
