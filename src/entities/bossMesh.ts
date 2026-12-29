@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { clamp, clampDelta, lerp } from '../core/constants';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { BOSS_CONSTANTS, clamp, clampDelta, lerp } from '../core/constants';
 import type { BeltSlamPhase, BossAIState, BossAttackId } from '../core/types';
 import type { MaterialLibrary } from '../graphics/materials';
+import { cloneRiggedCharacter, type RiggedCharacterInstance } from '../graphics/assets';
 
 /**
  * Procedural 2.8 m dark-fantasy rig for the boss «Надзиратель».
@@ -25,16 +27,26 @@ export interface BossVisualPose {
 
 interface FlashTarget {
   readonly mesh: THREE.Mesh | THREE.InstancedMesh;
-  readonly original: THREE.Material;
+  readonly original: THREE.Material | THREE.Material[];
+}
+
+interface GltfMaterialState {
+  readonly material: THREE.MeshStandardMaterial;
+  readonly baseColor: THREE.Color;
+  readonly baseEmissive: THREE.Color;
+  readonly baseEmissiveIntensity: number;
 }
 
 const TWO_PI = Math.PI * 2;
 const HALF_PI = Math.PI / 2;
 const HIT_FLASH_SEC = 0.11;
+const GLTF_FADE_SEC = 0.14;
 
 const EYE_BASE_HEX = 0xff3b22;
 const CORE_BASE_HEX = 0xff6a24;
 const FLASH_CRIMSON_HEX = 0xff1826;
+const GLTF_CRIMSON_TINT_HEX = 0x8f101b;
+const GLTF_CRIMSON_EMISSIVE_HEX = 0xff1826;
 
 function sanitize01(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -59,6 +71,7 @@ export class BossMeshRig {
   // ---------------------------------------------------------------------------
   // Rig groups
   // ---------------------------------------------------------------------------
+  private readonly proceduralRoot = new THREE.Group();
   private readonly fallPivot = new THREE.Group();
   private readonly bodyRoot = new THREE.Group();
   private readonly torsoPivot = new THREE.Group();
@@ -89,6 +102,17 @@ export class BossMeshRig {
   private readonly eyeMaterial: THREE.MeshStandardMaterial;
   private readonly coreMaterial: THREE.MeshStandardMaterial;
 
+  // Optional rigged GLTF boss (procedural overseer remains the fallback).
+  private gltfRig: RiggedCharacterInstance | null = null;
+  private gltfAction: THREE.AnimationAction | null = null;
+  private gltfActionKey = '';
+  private gltfRightHand: THREE.Object3D | null = null;
+  private gltfBeltPhase: BeltSlamPhase = 'NONE';
+  private readonly gltfFlashTargets: FlashTarget[] = [];
+  private readonly gltfMaterials: GltfMaterialState[] = [];
+  private readonly gltfCrimsonTint = new THREE.Color(GLTF_CRIMSON_TINT_HEX);
+  private readonly gltfCrimsonEmissive = new THREE.Color(GLTF_CRIMSON_EMISSIVE_HEX);
+
   // ---------------------------------------------------------------------------
   // Animation state
   // ---------------------------------------------------------------------------
@@ -118,6 +142,8 @@ export class BossMeshRig {
     this.coreMaterial.name = 'BossEmberCoreGlow';
     this.ownedMaterials.push(this.eyeMaterial, this.coreMaterial);
 
+    this.proceduralRoot.name = 'BossProceduralRoot';
+    this.group.add(this.proceduralRoot);
     this.buildSkeleton();
     this.buildTorso(materials);
     this.buildHead(materials);
@@ -156,18 +182,71 @@ export class BossMeshRig {
       if (!target) continue;
       target.mesh.material = active ? this.flashMaterial : target.original;
     }
+    for (let i = 0; i < this.gltfFlashTargets.length; i++) {
+      const target = this.gltfFlashTargets[i];
+      if (!target) continue;
+      target.mesh.material = active ? this.flashMaterial : target.original;
+    }
   }
 
   getRightHandWorldPos(out: THREE.Vector3): THREE.Vector3 {
-    this.rightHandAnchor.getWorldPosition(out);
+    const hand = this.gltfRightHand ?? this.rightHandAnchor;
+    hand.getWorldPosition(out);
     if (!Number.isFinite(out.x) || !Number.isFinite(out.y) || !Number.isFinite(out.z)) {
       out.set(0, 0, 0);
     }
     return out;
   }
 
+  attachGltfModel(gltf: GLTF): void {
+    this.disposeGltf();
+
+    const rig = cloneRiggedCharacter(gltf, BOSS_CONSTANTS.HEIGHT, {
+      colorTint: 0x948e8c,
+      metalnessMax: 0.76,
+      roughnessMin: 0.4,
+      envMapIntensity: 0.55,
+    });
+    this.gltfRig = rig;
+    this.proceduralRoot.visible = false;
+    rig.root.position.set(0, 0, 0);
+    rig.root.rotation.set(0, 0, 0);
+    this.group.add(rig.root);
+
+    this.gltfRightHand = rig.findBone(['RightHand', 'hand.R', 'DEF-hand.R', 'handslot.r']);
+
+    const seenMaterials = new Set<THREE.MeshStandardMaterial>();
+    rig.model.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      this.gltfFlashTargets.push({ mesh: object, original: object.material });
+      if (this.flashActive) object.material = this.flashMaterial;
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (let i = 0; i < materials.length; i++) {
+        const material = materials[i];
+        if (!(material instanceof THREE.MeshStandardMaterial)) continue;
+        if (seenMaterials.has(material)) continue;
+        seenMaterials.add(material);
+        this.gltfMaterials.push({
+          material,
+          baseColor: material.color.clone(),
+          baseEmissive: material.emissive.clone(),
+          baseEmissiveIntensity: Number.isFinite(material.emissiveIntensity)
+            ? material.emissiveIntensity
+            : 1,
+        });
+      }
+    });
+
+    this.gltfAction = null;
+    this.gltfActionKey = '';
+    this.gltfBeltPhase = 'NONE';
+    this.updateGltfPose('IDLE', null, 'NONE', 0, 0, 0, 0, 0);
+    this.group.updateMatrixWorld(true);
+  }
+
   dispose(): void {
     if (this.group.parent) this.group.parent.remove(this.group);
+    this.disposeGltf();
     for (let i = 0; i < this.ownedGeometries.length; i++) {
       const geometry = this.ownedGeometries[i];
       if (geometry) geometry.dispose();
@@ -221,7 +300,7 @@ export class BossMeshRig {
   }
 
   private buildSkeleton(): void {
-    this.group.add(this.fallPivot);
+    this.proceduralRoot.add(this.fallPivot);
     this.fallPivot.add(this.bodyRoot);
     this.bodyRoot.add(this.torsoPivot);
     this.torsoPivot.position.set(0, 1.3, 0);
@@ -1024,6 +1103,189 @@ export class BossMeshRig {
   }
 
   // ---------------------------------------------------------------------------
+  // Rigged GLTF animation + helpers
+  // ---------------------------------------------------------------------------
+  private disposeGltf(): void {
+    if (this.gltfRig) {
+      this.gltfRig.dispose();
+      this.gltfRig = null;
+    }
+    this.gltfAction = null;
+    this.gltfActionKey = '';
+    this.gltfRightHand = null;
+    this.gltfBeltPhase = 'NONE';
+    this.gltfFlashTargets.length = 0;
+    this.gltfMaterials.length = 0;
+  }
+
+  private updateGltfPose(
+    state: BossAIState,
+    activeAttack: BossAttackId | null,
+    beltPhase: BeltSlamPhase,
+    progress: number,
+    holdElapsed: number,
+    p2Blend: number,
+    healFlash: number,
+    step: number,
+  ): void {
+    const rig = this.gltfRig;
+    if (!rig) return;
+
+    const isBeltSlam =
+      activeAttack === 'BELT_AOE_SLAM' || (activeAttack === null && beltPhase !== 'NONE');
+    let candidates: readonly string[];
+    let loop = true;
+    let key = 'IDLE';
+    let clampAtEnd = false;
+    let beltControlled = false;
+
+    if (state === 'DEAD') {
+      candidates = ['Death01'];
+      loop = false;
+      clampAtEnd = true;
+      key = 'DEAD';
+    } else if (state === 'STAGGERED') {
+      candidates = ['Hit_Chest'];
+      loop = false;
+      clampAtEnd = true;
+      key = 'STAGGERED';
+    } else if (state === 'CHASE') {
+      candidates = ['Jog_Fwd_Loop', 'Walk_Loop'];
+      key = 'CHASE';
+    } else if (state === 'ATTACK') {
+      if (isBeltSlam) {
+        candidates = ['Sword_Attack', 'Punch_Cross'];
+        loop = false;
+        clampAtEnd = true;
+        key = 'BELT_SLAM';
+        beltControlled = true;
+      } else if (activeAttack === 'PUNISH_WHIP_LUNGE' || activeAttack === 'GAP_CLOSER') {
+        candidates = ['Sprint_Loop', 'Sword_Attack'];
+        key = `ATTACK:${activeAttack}`;
+      } else if (activeAttack === 'CLOSE_SWIPE' || activeAttack === 'DOUBLE_SLASH') {
+        candidates = ['Sword_Attack', 'Punch_Cross'];
+        loop = false;
+        clampAtEnd = true;
+        key = `ATTACK:${activeAttack}`;
+      } else {
+        candidates = ['Sword_Idle', 'Idle_Loop'];
+        key = 'IDLE';
+      }
+    } else {
+      candidates = ['Sword_Idle', 'Idle_Loop'];
+      key = 'IDLE';
+    }
+
+    if (key !== this.gltfActionKey) {
+      this.startGltfAction(rig, candidates, key, loop, clampAtEnd);
+      if (key === 'BELT_SLAM') this.gltfBeltPhase = 'NONE';
+    }
+
+    rig.root.position.set(0, 0, 0);
+
+    if (beltControlled && this.gltfAction) {
+      const action = this.gltfAction;
+      const duration = action.getClip().duration;
+      const safeDuration = Number.isFinite(duration) && duration > 0.001 ? duration : 1;
+      const phaseChanged = this.gltfBeltPhase !== beltPhase;
+      if (phaseChanged) {
+        this.gltfBeltPhase = beltPhase;
+        if (beltPhase === 'STRIKE' || beltPhase === 'REVERSE_STRIKE') {
+          action.paused = false;
+          action.timeScale = 2.4;
+          action.time = 0.4 * safeDuration;
+        }
+      }
+
+      if (beltPhase === 'WINDUP') {
+        action.paused = true;
+        action.timeScale = 1;
+        action.time = ease01(progress) * 0.3 * safeDuration;
+      } else if (beltPhase === 'RANDOM_HOLD') {
+        action.paused = true;
+        action.timeScale = 1;
+        const tremble = 0.006 + 0.004 * progress;
+        action.time = (0.3 + Math.sin(holdElapsed * 43) * tremble) * safeDuration;
+        const jitterAmp = 0.012 + 0.012 * progress;
+        rig.root.position.x = Math.sin(holdElapsed * 43 + 0.4) * jitterAmp;
+        rig.root.position.z = Math.cos(holdElapsed * 37 + 1.3) * jitterAmp;
+      } else if (beltPhase === 'SNAP_TELL') {
+        action.paused = true;
+        action.timeScale = 1;
+        action.time = (0.3 + ease01(progress) * 0.08) * safeDuration;
+      } else if (beltPhase === 'STRIKE' || beltPhase === 'REVERSE_STRIKE') {
+        action.paused = false;
+        action.timeScale = 2.4;
+      } else if (beltPhase === 'REVERSE_WINDUP') {
+        action.paused = true;
+        action.timeScale = 1;
+        action.time = (0.38 + ease01(progress) * 0.04) * safeDuration;
+      } else if (beltPhase === 'RECOVERY') {
+        action.paused = true;
+        action.timeScale = 1;
+        action.time = clamp(action.time, 0.82 * safeDuration, 0.96 * safeDuration);
+      } else {
+        action.paused = true;
+        action.timeScale = 1;
+      }
+    } else {
+      this.gltfBeltPhase = 'NONE';
+    }
+
+    rig.mixer.update(step);
+    this.applyGltfMaterials(p2Blend, healFlash);
+  }
+
+  private applyGltfMaterials(p2Blend: number, healFlash: number): void {
+    if (this.gltfMaterials.length === 0) return;
+    const p2 = clamp(p2Blend, 0, 1);
+    const heal = clamp(healFlash, 0, 1);
+    const tintMix = Math.min(1, p2 * 0.28 + heal * 0.35);
+    const emissiveMix = Math.min(1, p2 * 0.65 + heal * 0.5);
+    for (let i = 0; i < this.gltfMaterials.length; i++) {
+      const entry = this.gltfMaterials[i];
+      if (!entry) continue;
+      entry.material.color.copy(entry.baseColor).lerp(this.gltfCrimsonTint, tintMix);
+      entry.material.emissive.copy(entry.baseEmissive).lerp(this.gltfCrimsonEmissive, emissiveMix);
+      entry.material.emissiveIntensity =
+        entry.baseEmissiveIntensity + p2 * 0.32 + heal * 2.6;
+    }
+  }
+
+  private startGltfAction(
+    rig: RiggedCharacterInstance,
+    candidates: readonly string[],
+    key: string,
+    loop: boolean,
+    clampAtEnd: boolean,
+  ): void {
+    this.gltfActionKey = key;
+    const clip = rig.getClip(candidates);
+    const prev = this.gltfAction;
+    if (!clip) {
+      if (prev) {
+        prev.fadeOut(GLTF_FADE_SEC);
+        this.gltfAction = null;
+      }
+      return;
+    }
+    const next = rig.mixer.clipAction(clip);
+    next.reset();
+    next.enabled = true;
+    next.setEffectiveWeight(1);
+    next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+    next.clampWhenFinished = !loop && clampAtEnd;
+    next.timeScale = 1;
+    next.paused = false;
+    next.play();
+
+    if (prev && prev !== next) {
+      prev.crossFadeTo(next, GLTF_FADE_SEC, false);
+    }
+    this.gltfAction = next;
+  }
+
+  // ---------------------------------------------------------------------------
   // Pose animation
   // ---------------------------------------------------------------------------
   updatePose(pose: BossVisualPose, rawDt: number): void {
@@ -1613,5 +1875,16 @@ export class BossMeshRig {
     this.coreMaterial.color.setHex(coreHex);
     this.coreMaterial.emissive.setHex(coreHex);
     this.coreMaterial.emissiveIntensity = (coreBase + flashBoost * 1.2) * dim;
+
+    this.updateGltfPose(
+      state,
+      activeAttack,
+      beltPhase,
+      progress,
+      holdElapsed,
+      p2Blend,
+      healFlash,
+      step,
+    );
   }
 }

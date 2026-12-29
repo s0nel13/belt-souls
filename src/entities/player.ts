@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
   PLAYER_CONSTANTS,
   WEAPON_CONFIGS,
@@ -21,6 +22,7 @@ import type { EventBus } from '../core/events';
 import type { InputAction, InputManager } from '../core/input';
 import type { ThirdPersonCamera } from '../core/camera';
 import type { MaterialLibrary } from '../graphics/materials';
+import { cloneRiggedCharacter, type RiggedCharacterInstance } from '../graphics/assets';
 import { RibbonTrail } from '../graphics/ribbonTrail';
 import {
   consumeStamina,
@@ -63,6 +65,8 @@ const STAGGER_BASE_SEC = 0.42;
 const STAGGER_HEAVY_SEC = 0.62;
 const FOOTSTEP_WALK_SEC = 0.44;
 const FOOTSTEP_SPRINT_SEC = 0.3;
+const GLTF_FADE_SEC = 0.14;
+const GLTF_PLAYER_HEIGHT = 1.82;
 
 const ALL_ACTIONS: readonly InputAction[] = ['ROLL', 'ATTACK_LIGHT', 'ATTACK_HEAVY', 'HEAL'];
 
@@ -151,6 +155,12 @@ export class Player {
 
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly ownedMaterials: THREE.Material[] = [];
+
+  // Optional rigged GLTF character (procedural knight remains the fallback).
+  private gltfRig: RiggedCharacterInstance | null = null;
+  private gltfAction: THREE.AnimationAction | null = null;
+  private gltfActionKey = '';
+  private gltfOneShotSeq = 0;
 
   // ---------------------------------------------------------------------------
   // State machine fields
@@ -321,12 +331,14 @@ export class Player {
       this.state = 'DEAD';
       this.stateElapsed = 0;
       this.knockbackSpeed = 0;
+      this.gltfOneShotSeq += 1;
       this.events.emit('PLAYER_DIED', {
         position: { x: this.position.x, y: this.position.y, z: this.position.z },
       });
     } else {
       this.state = 'STAGGERED';
       this.stateElapsed = 0;
+      this.gltfOneShotSeq += 1;
     }
     return true;
   }
@@ -366,6 +378,7 @@ export class Player {
     this.trail.setActive(false);
     this.trail.clear();
     this.resetBloodTint();
+    this.resetGltfAnimation();
     this.updateVisuals(0, false, 0, false);
     this.updateWeaponVisibility();
   }
@@ -690,9 +703,66 @@ export class Player {
     scene.add(this.trail.mesh);
   }
 
+  /**
+   * Attach a rigged GLTF knight and drive it with a THREE.AnimationMixer.
+   * Hides the procedural body and re-parents the existing weapons to a
+   * counter-scaled socket on the real animated right-hand bone so trails and
+   * hitboxes keep reading live world-space anchor positions.
+   */
+  attachGltfModel(gltf: GLTF): void {
+    if (this.gltfRig) {
+      this.gltfRig.dispose();
+      this.gltfRig = null;
+      this.gltfAction = null;
+      this.gltfActionKey = '';
+    }
+
+    const rig = cloneRiggedCharacter(gltf, GLTF_PLAYER_HEIGHT, {
+      metalnessMax: 0.72,
+      roughnessMin: 0.42,
+      envMapIntensity: 0.52,
+    });
+    this.gltfRig = rig;
+    this.bodyRoot.visible = false;
+    rig.root.position.set(0, 0, 0);
+    rig.root.rotation.set(0, 0, 0);
+    this.group.add(rig.root);
+
+    const handBone = rig.findBone(['DEF-hand.R', 'hand.R', 'RightHand', 'handslot.r']);
+    const socket = new THREE.Group();
+    socket.name = 'GltfWeaponSocket';
+    const socketParent: THREE.Object3D = handBone ?? rig.root;
+    if (handBone) {
+      handBone.add(socket);
+    } else {
+      rig.root.add(socket);
+      socket.position.set(0.33, 1.02, 0.06);
+    }
+    socket.add(this.swordGroup, this.hammerGroup);
+
+    this.group.updateMatrixWorld(true);
+    this.v3Base.setFromMatrixScale(socketParent.matrixWorld);
+    const sx = Math.abs(this.v3Base.x) > 1e-5 ? 1 / this.v3Base.x : 1;
+    const sy = Math.abs(this.v3Base.y) > 1e-5 ? 1 / this.v3Base.y : 1;
+    const sz = Math.abs(this.v3Base.z) > 1e-5 ? 1 / this.v3Base.z : 1;
+    socket.scale.set(sx, sy, sz);
+
+    this.gltfAction = null;
+    this.gltfActionKey = '';
+    this.updateGltfAnimation(0);
+    this.updateWeaponVisibility();
+    this.group.updateMatrixWorld(true);
+  }
+
   dispose(): void {
     if (this.group.parent) this.group.parent.remove(this.group);
     this.trail.dispose();
+    if (this.gltfRig) {
+      this.gltfRig.dispose();
+      this.gltfRig = null;
+    }
+    this.gltfAction = null;
+    this.gltfActionKey = '';
     for (let i = 0; i < this.ownedGeometries.length; i++) {
       const geometry = this.ownedGeometries[i];
       if (geometry) geometry.dispose();
@@ -797,6 +867,7 @@ export class Player {
     this.rollDirZ = dirZ;
     this.state = 'ROLL';
     this.stateElapsed = 0;
+    this.gltfOneShotSeq += 1;
     this.attackHasActive = false;
     this.trail.setActive(false);
     this.trail.clear();
@@ -853,6 +924,7 @@ export class Player {
     if (!startEstus(this.estus)) return false;
     this.state = 'HEAL';
     this.stateElapsed = 0;
+    this.gltfOneShotSeq += 1;
     this.attackHasActive = false;
     this.trail.setActive(false);
     this.trail.clear();
@@ -1519,9 +1591,135 @@ export class Player {
   }
 
   // ---------------------------------------------------------------------------
+  // Rigged GLTF animation
+  // ---------------------------------------------------------------------------
+  private resetGltfAnimation(): void {
+    if (!this.gltfRig) return;
+    this.gltfRig.mixer.stopAllAction();
+    this.gltfRig.mixer.setTime(0);
+    this.gltfAction = null;
+    this.gltfActionKey = '';
+  }
+
+  private updateGltfAnimation(step: number): void {
+    const rig = this.gltfRig;
+    if (!rig) return;
+
+    const state = this.state;
+    let candidates: readonly string[];
+    let loop = true;
+    let key: string = state;
+    let targetDurationSec = 0;
+    let clampAtEnd = false;
+
+    switch (state) {
+      case 'IDLE':
+        candidates = ['Sword_Idle', 'Idle_Loop'];
+        break;
+      case 'MOVE':
+        candidates = ['Jog_Fwd_Loop', 'Walk_Loop'];
+        break;
+      case 'SPRINT':
+        candidates = ['Sprint_Loop', 'Jog_Fwd_Loop'];
+        break;
+      case 'ROLL':
+        candidates = ['Roll'];
+        loop = false;
+        targetDurationSec = PLAYER_CONSTANTS.ROLL_TOTAL_SEC;
+        clampAtEnd = true;
+        key = `ROLL:${this.gltfOneShotSeq}`;
+        break;
+      case 'ATTACK_LIGHT':
+      case 'ATTACK_HEAVY': {
+        const def = this.attackDef;
+        const total = def.windupSec + def.activeSec + def.recoverySec;
+        candidates = ['Sword_Attack', 'Punch_Cross'];
+        loop = false;
+        targetDurationSec = total > 0.01 ? total : 0.5;
+        clampAtEnd = true;
+        key = `${state}:${this.attackIdCounter}`;
+        break;
+      }
+      case 'HEAL':
+        candidates = ['Interact', 'PickUp_Table'];
+        loop = false;
+        targetDurationSec = PLAYER_CONSTANTS.ESTUS_DURATION_SEC;
+        clampAtEnd = true;
+        key = `HEAL:${this.gltfOneShotSeq}`;
+        break;
+      case 'STAGGERED':
+        candidates = ['Hit_Chest'];
+        loop = false;
+        clampAtEnd = true;
+        key = `STAGGERED:${this.gltfOneShotSeq}`;
+        break;
+      case 'DEAD':
+        candidates = ['Death01'];
+        loop = false;
+        clampAtEnd = true;
+        key = 'DEAD';
+        break;
+      default:
+        candidates = ['Sword_Idle', 'Idle_Loop'];
+        break;
+    }
+
+    if (key !== this.gltfActionKey) {
+      this.startGltfAction(rig, candidates, key, loop, targetDurationSec, clampAtEnd);
+    }
+    rig.mixer.update(step);
+  }
+
+  private startGltfAction(
+    rig: RiggedCharacterInstance,
+    candidates: readonly string[],
+    key: string,
+    loop: boolean,
+    targetDurationSec: number,
+    clampAtEnd: boolean,
+  ): void {
+    this.gltfActionKey = key;
+    const clip = rig.getClip(candidates);
+    const prev = this.gltfAction;
+    if (!clip) {
+      if (prev) {
+        prev.fadeOut(GLTF_FADE_SEC);
+        this.gltfAction = null;
+      }
+      return;
+    }
+
+    const next = rig.mixer.clipAction(clip);
+    let scale = 1;
+    if (!loop && targetDurationSec > 0.001 && clip.duration > 0.001) {
+      scale = clip.duration / targetDurationSec;
+      if (!Number.isFinite(scale) || scale <= 0) scale = 1;
+    }
+
+    next.reset();
+    next.enabled = true;
+    next.setEffectiveWeight(1);
+    next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
+    next.clampWhenFinished = !loop && clampAtEnd;
+    next.timeScale = scale;
+    next.paused = false;
+    next.play();
+
+    if (prev && prev !== next) {
+      prev.crossFadeTo(next, GLTF_FADE_SEC, false);
+    }
+    this.gltfAction = next;
+  }
+
+  // ---------------------------------------------------------------------------
   // Procedural animation
   // ---------------------------------------------------------------------------
   private updateVisuals(step: number, moving: boolean, speed: number, sprinting: boolean): void {
+    if (this.gltfRig) {
+      this.updateGltfAnimation(step);
+      return;
+    }
+
     this.animTime += step;
     const state = this.state;
     const elapsed = this.stateElapsed;
