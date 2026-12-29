@@ -2224,7 +2224,7 @@ export class SoundEngine {
     const noiseA = this.createNoise(ctx, 'pink');
     if (noiseA) {
       const windGainA = ctx.createGain();
-      windGainA.gain.value = 0.42;
+      windGainA.gain.value = 0.22;
       noiseA.connect(filter);
       filter.connect(windGainA);
       windGainA.connect(gain);
@@ -2245,7 +2245,7 @@ export class SoundEngine {
       lfoAmp.type = 'sine';
       lfoAmp.frequency.value = 0.037;
       const lfoAmpGain = ctx.createGain();
-      lfoAmpGain.gain.value = 0.16;
+      lfoAmpGain.gain.value = 0.085;
       lfoAmp.connect(lfoAmpGain);
       lfoAmpGain.connect(windGainA.gain);
       lfoAmp.start(now);
@@ -2260,7 +2260,7 @@ export class SoundEngine {
       filterB.frequency.value = 680;
       filterB.Q.value = 2.5;
       const windGainB = ctx.createGain();
-      windGainB.gain.value = 0.1;
+      windGainB.gain.value = 0.052;
       noiseB.connect(filterB);
       filterB.connect(windGainB);
       windGainB.connect(gain);
@@ -2281,7 +2281,7 @@ export class SoundEngine {
       lfoBAmp.type = 'sine';
       lfoBAmp.frequency.value = 0.083;
       const lfoBAmpGain = ctx.createGain();
-      lfoBAmpGain.gain.value = 0.045;
+      lfoBAmpGain.gain.value = 0.024;
       lfoBAmp.connect(lfoBAmpGain);
       lfoBAmpGain.connect(windGainB.gain);
       lfoBAmp.start(now);
