@@ -4,6 +4,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { clamp, clampDelta, lerp, VISUAL_CONSTANTS } from '../core/constants';
 import type { Vec3 } from '../core/types';
 import { MaterialLibrary } from './materials';
@@ -23,20 +24,18 @@ export interface SceneRendererOptions {
   readonly bloomEnabled?: boolean;
 }
 
-const MOON_ELEVATION_RAD = THREE.MathUtils.degToRad(22);
-const MOON_DISTANCE = 42;
-const MOON_OFFSET = new THREE.Vector3(
-  0,
-  Math.sin(MOON_ELEVATION_RAD) * MOON_DISTANCE,
-  -Math.cos(MOON_ELEVATION_RAD) * MOON_DISTANCE,
-);
+// Angled eclipse key light offset from the player so walls, columns,
+// balustrades, knights and the boss cast crisp readable 3D side shadows.
+const MOON_OFFSET = new THREE.Vector3(18, 28, -24);
+const FLAME_REST_INTENSITY = 5.2;
+const FLAME_SOURCE_REFERENCE_INTENSITY = 2.7;
 
 const VIGNETTE_SHADER = {
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
-    uStrength: { value: 0.36 },
-    uInner: { value: 0.34 },
-    uOuter: { value: 0.98 },
+    uStrength: { value: 0.16 },
+    uInner: { value: 0.52 },
+    uOuter: { value: 1.05 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -76,6 +75,7 @@ export class SceneRenderer {
   readonly flameLight: THREE.PointLight;
 
   private readonly moonTarget: THREE.Object3D;
+  private readonly envRenderTarget: THREE.WebGLRenderTarget;
   private readonly composer: EffectComposer;
   private readonly renderPass: RenderPass;
   private readonly bloomPass: UnrealBloomPass;
@@ -84,14 +84,14 @@ export class SceneRenderer {
 
   private readonly fogP1Color = new THREE.Color(VISUAL_CONSTANTS.FOG_P1_COLOR);
   private readonly fogP2Color = new THREE.Color(VISUAL_CONSTANTS.FOG_P2_COLOR);
-  private readonly moonP1Color = new THREE.Color(0x8fa8cc);
-  private readonly moonP2Color = new THREE.Color(0xc8614f);
-  private readonly hemiSkyP1Color = new THREE.Color(0x222c40);
-  private readonly hemiSkyP2Color = new THREE.Color(0x3b1c20);
-  private readonly hemiGroundP1Color = new THREE.Color(0x120e0e);
-  private readonly hemiGroundP2Color = new THREE.Color(0x1f0c0d);
-  private readonly rimP1Color = new THREE.Color(0x557099);
-  private readonly rimP2Color = new THREE.Color(0xa8382e);
+  private readonly moonP1Color = new THREE.Color(0xe2eaf6);
+  private readonly moonP2Color = new THREE.Color(0xe87b64);
+  private readonly hemiSkyP1Color = new THREE.Color(0x9aaec8);
+  private readonly hemiSkyP2Color = new THREE.Color(0x5a2a2e);
+  private readonly hemiGroundP1Color = new THREE.Color(0x3c3430);
+  private readonly hemiGroundP2Color = new THREE.Color(0x221212);
+  private readonly rimP1Color = new THREE.Color(0xa4c0e6);
+  private readonly rimP2Color = new THREE.Color(0xc84a38);
 
   private bloomEnabled: boolean;
   private phase2Factor = 0;
@@ -136,27 +136,36 @@ export class SceneRenderer {
       VISUAL_CONSTANTS.FOG_P1_DENSITY,
     );
 
+    // Procedural neutral studio IBL so metals and stone read with proper PBR reflectance.
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const roomEnvironment = new RoomEnvironment();
+    this.envRenderTarget = pmrem.fromScene(roomEnvironment, 0.04);
+    roomEnvironment.dispose();
+    this.scene.environment = this.envRenderTarget.texture;
+    this.scene.environmentIntensity = 0.72;
+    pmrem.dispose();
+
     this.textures = new ProceduralTextures();
     this.materials = new MaterialLibrary(this.textures);
     this.sky = new SkyDome();
     this.scene.add(this.sky.mesh);
 
-    // 1. Shadow-casting moon directional light (follows player XZ).
-    this.moonLight = new THREE.DirectionalLight(0x8fa8cc, 1.5);
+    // 1. Shadow-casting eclipse key light (angled, follows player XZ).
+    this.moonLight = new THREE.DirectionalLight(0xe2eaf6, 2.55);
     this.moonLight.name = 'MoonLight';
     this.moonLight.castShadow = true;
     this.moonLight.shadow.mapSize.set(
       VISUAL_CONSTANTS.SHADOW_MAP_SIZE,
       VISUAL_CONSTANTS.SHADOW_MAP_SIZE,
     );
-    this.moonLight.shadow.bias = VISUAL_CONSTANTS.SHADOW_BIAS;
-    this.moonLight.shadow.normalBias = 0.02;
-    this.moonLight.shadow.camera.left = -22;
-    this.moonLight.shadow.camera.right = 22;
-    this.moonLight.shadow.camera.top = 22;
-    this.moonLight.shadow.camera.bottom = -22;
+    this.moonLight.shadow.bias = -0.0004;
+    this.moonLight.shadow.normalBias = 0.035;
+    this.moonLight.shadow.camera.left = -26;
+    this.moonLight.shadow.camera.right = 26;
+    this.moonLight.shadow.camera.top = 26;
+    this.moonLight.shadow.camera.bottom = -26;
     this.moonLight.shadow.camera.near = 1;
-    this.moonLight.shadow.camera.far = 120;
+    this.moonLight.shadow.camera.far = 140;
     this.moonLight.shadow.camera.updateProjectionMatrix();
     this.moonLight.position.copy(MOON_OFFSET);
     this.moonTarget = new THREE.Object3D();
@@ -165,19 +174,19 @@ export class SceneRenderer {
     this.scene.add(this.moonTarget);
     this.scene.add(this.moonLight);
 
-    // 2. Ambient hemisphere fill.
-    this.hemiLight = new THREE.HemisphereLight(0x222c40, 0x120e0e, 0.55);
+    // 2. Ambient hemisphere fill (eliminates black shadows with gothic contrast).
+    this.hemiLight = new THREE.HemisphereLight(0x9aaec8, 0x3c3430, 1.15);
     this.hemiLight.name = 'HemisphereLight';
     this.scene.add(this.hemiLight);
 
-    // 3. Shadowless opposing rim light.
-    this.rimLight = new THREE.DirectionalLight(0x557099, 0.55);
+    // 3. Shadowless opposing rim light so dark armor silhouettes pop.
+    this.rimLight = new THREE.DirectionalLight(0xa4c0e6, 0.95);
     this.rimLight.name = 'RimLight';
-    this.rimLight.position.set(14, 9, 22);
+    this.rimLight.position.set(-16, 12, 20);
     this.scene.add(this.rimLight);
 
     // 4. Single pooled warm flame light (nearest active FlameSource).
-    this.flameLight = new THREE.PointLight(0xff6a24, 2.2, 16, 1.6);
+    this.flameLight = new THREE.PointLight(0xff7e2e, FLAME_REST_INTENSITY, 22, 1.4);
     this.flameLight.name = 'FlameLight';
     this.flameLight.position.set(0, 1.4, 4);
     this.scene.add(this.flameLight);
@@ -198,7 +207,7 @@ export class SceneRenderer {
 
     const placeholderCamera = new THREE.PerspectiveCamera(60, width / height, 0.1, 500);
     this.renderPass = new RenderPass(this.scene, placeholderCamera);
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.42, 0.35, 0.85);
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.36, 0.32, 0.95);
     this.outputPass = new OutputPass();
     this.vignettePass = new ShaderPass(VIGNETTE_SHADER);
 
@@ -250,16 +259,16 @@ export class SceneRenderer {
     }
 
     this.moonLight.color.copy(this.moonP1Color).lerp(this.moonP2Color, factor);
-    this.moonLight.intensity = lerp(1.5, 1.22, factor);
+    this.moonLight.intensity = lerp(2.55, 2.1, factor);
 
     this.hemiLight.color.copy(this.hemiSkyP1Color).lerp(this.hemiSkyP2Color, factor);
     this.hemiLight.groundColor
       .copy(this.hemiGroundP1Color)
       .lerp(this.hemiGroundP2Color, factor);
-    this.hemiLight.intensity = lerp(0.55, 0.48, factor);
+    this.hemiLight.intensity = lerp(1.15, 0.88, factor);
 
     this.rimLight.color.copy(this.rimP1Color).lerp(this.rimP2Color, factor);
-    this.rimLight.intensity = lerp(0.55, 0.82, factor);
+    this.rimLight.intensity = lerp(0.95, 1.15, factor);
   }
 
   updateLights(playerPos: Vec3, flames: readonly FlameSource[], elapsedSec: number): void {
@@ -304,10 +313,11 @@ export class SceneRenderer {
       const phase = Number.isFinite(nearest.phaseOffset) ? nearest.phaseOffset : 0;
       const base = Number.isFinite(nearest.baseIntensity)
         ? Math.max(0, nearest.baseIntensity)
-        : 2.2;
+        : FLAME_SOURCE_REFERENCE_INTENSITY;
       const flicker =
         0.86 + 0.1 * Math.sin(time * 11.3 + phase) + 0.04 * Math.sin(time * 23.7 + phase * 1.7);
-      targetIntensity = Math.max(0, base * flicker);
+      const intensityScale = FLAME_REST_INTENSITY / FLAME_SOURCE_REFERENCE_INTENSITY;
+      targetIntensity = Math.max(0, base * intensityScale * flicker);
     }
 
     if (!this.flameInitialized) {
@@ -328,7 +338,7 @@ export class SceneRenderer {
   }
 
   render(camera: THREE.Camera): void {
-    this.sky.update(camera.position, this.phase2Factor, this.elapsedSec);
+    this.sky.update(camera.position, this.phase2Factor, this.elapsedSec, !this.bloomEnabled);
 
     if (this.bloomEnabled) {
       this.renderPass.camera = camera;
@@ -379,6 +389,8 @@ export class SceneRenderer {
       this.flameLight,
     );
 
+    this.scene.environment = null;
+    this.envRenderTarget.dispose();
     this.renderer.dispose();
   }
 }

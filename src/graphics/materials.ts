@@ -23,88 +23,97 @@ export class MaterialLibrary {
   constructor(textures: ProceduralTextures) {
     this.wornSteel = this.track(
       new THREE.MeshStandardMaterial({
-        color: 0x3b414a,
-        metalness: 0.78,
-        roughness: 0.52,
+        color: 0x9aa4b2,
+        metalness: 0.85,
+        roughness: 0.36,
         roughnessMap: textures.steelRoughness,
-        bumpMap: textures.steelBump,
-        bumpScale: 0.03,
+        normalMap: textures.steelNormal,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        envMapIntensity: 1.2,
       }),
     );
 
     this.darkSteel = this.track(
       new THREE.MeshStandardMaterial({
-        color: 0x252a33,
-        metalness: 0.82,
-        roughness: 0.44,
+        color: 0x5c6472,
+        metalness: 0.88,
+        roughness: 0.34,
         roughnessMap: textures.steelRoughness,
-        bumpMap: textures.steelBump,
-        bumpScale: 0.03,
+        normalMap: textures.steelNormal,
+        normalScale: new THREE.Vector2(0.9, 0.9),
+        envMapIntensity: 1.1,
       }),
     );
 
     this.ancientStone = this.track(
       new THREE.MeshStandardMaterial({
-        color: 0x272b33,
+        color: 0xbac0c8,
         metalness: 0.0,
-        roughness: 0.92,
+        roughness: 0.85,
         map: textures.stoneAlbedo,
         roughnessMap: textures.stoneRoughness,
-        bumpMap: textures.stoneBump,
-        bumpScale: 0.04,
+        normalMap: textures.stoneNormal,
+        normalScale: new THREE.Vector2(1.25, 1.25),
+        envMapIntensity: 0.45,
       }),
     );
 
     this.stoneTrim = this.track(
       new THREE.MeshStandardMaterial({
-        color: 0x363c48,
-        metalness: 0.05,
-        roughness: 0.86,
+        color: 0xcbd0d8,
+        metalness: 0.04,
+        roughness: 0.78,
+        map: textures.stoneAlbedo,
         roughnessMap: textures.stoneRoughness,
-        bumpMap: textures.stoneBump,
-        bumpScale: 0.03,
+        normalMap: textures.stoneNormal,
+        normalScale: new THREE.Vector2(1.0, 1.0),
+        envMapIntensity: 0.55,
       }),
     );
 
     this.cloakBurgundy = this.track(
       new THREE.MeshStandardMaterial({
-        color: 0x3f181a,
-        metalness: 0.05,
-        roughness: 0.88,
+        color: 0x7a2b30,
+        metalness: 0.02,
+        roughness: 0.86,
         side: THREE.DoubleSide,
         roughnessMap: textures.clothRoughness,
         bumpMap: textures.clothBump,
-        bumpScale: 0.025,
+        bumpScale: 0.03,
+        envMapIntensity: 0.5,
       }),
     );
 
     this.cloakCharcoal = this.track(
       new THREE.MeshStandardMaterial({
-        color: 0x1a1c20,
-        metalness: 0.05,
-        roughness: 0.88,
+        color: 0x383d48,
+        metalness: 0.04,
+        roughness: 0.86,
         side: THREE.DoubleSide,
         roughnessMap: textures.clothRoughness,
         bumpMap: textures.clothBump,
-        bumpScale: 0.025,
+        bumpScale: 0.03,
+        envMapIntensity: 0.5,
       }),
     );
 
     this.agedLeather = this.track(
       new THREE.MeshStandardMaterial({
-        color: 0x2e1e16,
-        metalness: 0.08,
-        roughness: 0.85,
-        bumpMap: textures.leatherBump,
-        bumpScale: 0.03,
+        color: 0x5a3b2a,
+        metalness: 0.06,
+        roughness: 0.8,
+        normalMap: textures.leatherNormal,
+        normalScale: new THREE.Vector2(0.9, 0.9),
+        envMapIntensity: 0.55,
       }),
     );
 
     this.woodProp = this.track(
       new THREE.MeshStandardMaterial({
-        color: 0x3a291e,
+        color: 0x6b4b34,
         metalness: 0.0,
-        roughness: 0.92,
+        roughness: 0.88,
+        envMapIntensity: 0.4,
       }),
     );
 
@@ -133,7 +142,7 @@ export class MaterialLibrary {
       new THREE.MeshStandardMaterial({
         color: 0xd49b4b,
         emissive: 0xffae42,
-        emissiveIntensity: 0.5,
+        emissiveIntensity: 0.6,
         metalness: 0.75,
         roughness: 0.38,
       }),

@@ -1,12 +1,19 @@
 import * as THREE from 'three';
+import { VISUAL_CONSTANTS } from '../core/constants';
 
 /**
- * Procedural night sky dome with a pale moon over the boss arena (-Z) and a
- * Phase 2 crimson eclipse transition. All shading is NaN-safe (no unguarded
- * pow/normalize) because it feeds an HDR bloom chain.
+ * Procedural atmospheric sky dome: an overcast ashen-silver twilight with a
+ * massive dark eclipse sun over the boss arena (-Z), transitioning into a
+ * blood eclipse in Phase 2. The shader emits clean linear HDR values; when
+ * rendered through EffectComposer + OutputPass those passes apply ACES tone
+ * mapping and sRGB encoding once. In direct render mode the shader applies the
+ * same output transform itself via `uApplyOutputEncode`.
+ * All shading is NaN-safe (guarded normalize/pow/acos) because it feeds an HDR
+ * bloom chain.
  */
 
-const MOON_ELEVATION_RAD = THREE.MathUtils.degToRad(22);
+const MOON_ELEVATION_RAD = THREE.MathUtils.degToRad(20);
+const SUN_ANGULAR_RADIUS = 0.092;
 
 const SKY_VERTEX_SHADER = /* glsl */ `
 varying vec3 vDir;
@@ -20,63 +27,133 @@ void main() {
 const SKY_FRAGMENT_SHADER = /* glsl */ `
 uniform float uEclipseFactor;
 uniform float uTime;
+uniform float uApplyOutputEncode;
+uniform float uExposure;
 uniform vec3 uZenithP1;
+uniform vec3 uMidP1;
 uniform vec3 uHorizonP1;
 uniform vec3 uZenithP2;
+uniform vec3 uMidP2;
 uniform vec3 uHorizonP2;
 uniform vec3 uMoonDir;
 uniform vec3 uMoonColor;
 
 varying vec3 vDir;
 
+float hash21(vec2 p) {
+  vec2 q = fract(p * vec2(123.34, 456.21));
+  q += dot(q, q + 45.32);
+  return fract(q.x * q.y);
+}
+
+float valueNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float fbmClouds(vec2 p) {
+  float sum = 0.0;
+  float amp = 0.5;
+  mat2 rot = mat2(0.8, -0.6, 0.6, 0.8);
+  for (int i = 0; i < 4; i++) {
+    sum += amp * valueNoise(p);
+    p = rot * p * 2.03 + vec2(17.1, 9.2);
+    amp *= 0.5;
+  }
+  return sum;
+}
+
+vec3 acesFilmic(vec3 x) {
+  vec3 v = max(x, vec3(0.0));
+  return clamp((v * (2.51 * v + 0.03)) / (v * (2.43 * v + 0.59) + 0.14), 0.0, 1.0);
+}
+
+vec3 linearToSrgb(vec3 c) {
+  vec3 v = max(c, vec3(0.0));
+  vec3 lo = v * 12.92;
+  vec3 hi = 1.055 * pow(max(v, vec3(0.00001)), vec3(1.0 / 2.4)) - 0.055;
+  return mix(lo, hi, step(vec3(0.0031308), v));
+}
+
 void main() {
   vec3 dir = normalize(vDir + vec3(0.000001));
-  float up = clamp(dir.y, -1.0, 1.0);
-  float h = clamp(up * 0.5 + 0.5, 0.0, 1.0);
-  float grad = pow(max(0.0001, h), 0.55);
-
   float eclipse = clamp(uEclipseFactor, 0.0, 1.0);
+
   vec3 zenith = mix(uZenithP1, uZenithP2, eclipse);
+  vec3 mid = mix(uMidP1, uMidP2, eclipse);
   vec3 horizon = mix(uHorizonP1, uHorizonP2, eclipse);
-  vec3 color = mix(horizon, zenith, grad);
+
+  float up = clamp(dir.y, -1.0, 1.0);
+  float t = max(up, 0.0);
+  vec3 color = mix(horizon, mid, smoothstep(0.0, 0.28, t));
+  color = mix(color, zenith, smoothstep(0.22, 0.92, t));
 
   // Darken below the horizon line into an ashen abyss.
-  float below = smoothstep(-0.3, 0.02, dir.y);
-  color *= mix(0.45, 1.0, below);
+  float below = smoothstep(-0.28, 0.01, dir.y);
+  color *= mix(0.38, 1.0, below);
 
-  // Crimson horizon bloom in Phase 2.
-  float horizonBand = exp(-abs(up) * 6.5);
-  vec3 crimson = vec3(0.62, 0.065, 0.05);
-  color += crimson * horizonBand * eclipse * 0.8;
+  // Luminous misty horizon haze.
+  float horizonHaze = exp(-abs(up) * 9.0);
+  color += horizon * horizonHaze * (0.18 + 0.1 * eclipse);
 
-  // Moon direction (elevated over -Z / boss arena).
+  // Blood-ash horizon flare in Phase 2.
+  float bloodBand = exp(-abs(up) * 5.5);
+  color += vec3(0.75, 0.11, 0.06) * bloodBand * eclipse * 0.55;
+
+  // Drifting procedural fBM cloud layers over the twilight sky.
+  vec2 cloudCoord = dir.xz / (abs(dir.y) + 0.32);
+  vec2 drift = vec2(uTime * 0.006, uTime * 0.0035);
+  float c1 = fbmClouds(cloudCoord * 1.35 + drift);
+  float c2 = fbmClouds(cloudCoord * 2.9 - drift * 1.7 + vec2(4.1, 1.7));
+  float cloudDensity = smoothstep(0.42, 0.78, c1 * 0.65 + c2 * 0.35);
+  float cloudFade = smoothstep(0.015, 0.22, dir.y) * (1.0 - smoothstep(0.75, 1.0, dir.y));
+  cloudDensity *= cloudFade;
+  float cloudLight = 0.35 + 0.65 * (1.0 - smoothstep(0.0, 0.45, dir.y));
+  vec3 cloudDark = mix(vec3(0.10, 0.13, 0.18), vec3(0.07, 0.02, 0.025), eclipse);
+  vec3 cloudLit = mix(vec3(0.52, 0.57, 0.64), vec3(0.36, 0.08, 0.065), eclipse);
+  vec3 cloudColor = mix(cloudDark, cloudLit, cloudLight * (0.55 + 0.45 * (1.0 - cloudDensity)));
+  color = mix(color, cloudColor, cloudDensity * mix(0.5, 0.62, eclipse));
+
+  // Massive Dark Eclipse Sun elevated over -Z (boss arena).
   float moonDot = clamp(dot(dir, normalize(uMoonDir + vec3(0.000001))), -1.0, 1.0);
   float ang = acos(moonDot);
   float ang2 = ang * ang;
 
-  // Phase 1: pale moon disc with layered soft halo.
-  float moonDisc = 1.0 - smoothstep(0.038, 0.044, ang);
-  float moonLimb = 0.74 + 0.26 * (1.0 - smoothstep(0.012, 0.05, ang));
-  float moonHalo = exp(-ang2 * 46.0) * 0.34 + exp(-ang2 * 7.0) * 0.08;
-  vec3 moon = uMoonColor * (moonDisc * moonLimb * 1.35 + moonHalo);
-  color += moon * (1.0 - eclipse);
+  // Pitch-black solar core with crisp edge.
+  float disc = 1.0 - smoothstep(${SUN_ANGULAR_RADIUS.toFixed(3)} - 0.009, ${SUN_ANGULAR_RADIUS.toFixed(3)} + 0.002, ang);
+  vec3 coreColor = mix(vec3(0.003, 0.004, 0.008), vec3(0.028, 0.004, 0.003), eclipse);
+  color = mix(color, coreColor, disc);
 
-  // Phase 2: dark eclipse disc with a burning, flickering corona ring.
-  float eclipseCore = 1.0 - smoothstep(0.04, 0.047, ang);
-  float coronaRing = (1.0 - smoothstep(0.046, 0.074, ang)) * smoothstep(0.035, 0.043, ang);
-  float flicker = 0.82 + 0.18 * sin(uTime * 7.0 + ang * 34.0);
-  vec3 corona = vec3(1.0, 0.32, 0.09);
+  // Crisp luminous corona ring + tight inner rim + wide atmospheric halo.
+  float ringD = (ang - ${SUN_ANGULAR_RADIUS.toFixed(3)} * 1.06) / 0.014;
+  float ring = exp(-ringD * ringD);
+  float tightD = (ang - ${SUN_ANGULAR_RADIUS.toFixed(3)}) / 0.0065;
+  float tight = exp(-tightD * tightD);
+  float halo = exp(-ang2 * 62.0) * 0.85 + exp(-ang2 * 9.0) * 0.14;
+  float flicker = 0.86 + 0.14 * sin(uTime * 5.2 + ang * 42.0);
+  vec3 coronaColor = mix(normalize(uMoonColor + vec3(0.000001)), vec3(1.0, 0.3, 0.09), eclipse);
+  float pulse = mix(1.0, flicker, eclipse);
+  color += coronaColor * (ring * 2.2 + tight * 3.1 + halo * 0.5) * pulse;
 
-  vec3 eclipsedBase = color * 0.5 + vec3(0.004, 0.003, 0.005);
-  color = mix(color, eclipsedBase, eclipseCore * eclipse);
-  color += corona * coronaRing * flicker * 2.6 * eclipse;
-  color += vec3(0.72, 0.15, 0.05) * exp(-ang2 * 16.0) * 0.5 * eclipse * flicker;
+  // Phase 2 flaring molten outer corona.
+  float flareD = (ang - ${SUN_ANGULAR_RADIUS.toFixed(3)} * 1.28) / 0.03;
+  float flare = exp(-flareD * flareD);
+  color += vec3(1.0, 0.24, 0.06) * flare * flicker * eclipse * 1.35;
 
   color = max(color, vec3(0.0));
-  gl_FragColor = vec4(color, 1.0);
 
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
+  if (uApplyOutputEncode > 0.5) {
+    color = acesFilmic(color * uExposure);
+    color = linearToSrgb(color);
+  }
+
+  gl_FragColor = vec4(color, 1.0);
 }
 `;
 
@@ -86,9 +163,13 @@ export class SkyDome {
   private readonly uniforms: {
     uEclipseFactor: { value: number };
     uTime: { value: number };
+    uApplyOutputEncode: { value: number };
+    uExposure: { value: number };
     uZenithP1: { value: THREE.Color };
+    uMidP1: { value: THREE.Color };
     uHorizonP1: { value: THREE.Color };
     uZenithP2: { value: THREE.Color };
+    uMidP2: { value: THREE.Color };
     uHorizonP2: { value: THREE.Color };
     uMoonDir: { value: THREE.Vector3 };
     uMoonColor: { value: THREE.Color };
@@ -104,15 +185,19 @@ export class SkyDome {
     this.uniforms = {
       uEclipseFactor: { value: 0 },
       uTime: { value: 0 },
-      uZenithP1: { value: new THREE.Color(0x090c12) },
-      uHorizonP1: { value: new THREE.Color(0x1a202c) },
-      uZenithP2: { value: new THREE.Color(0x0d0709) },
-      uHorizonP2: { value: new THREE.Color(0x3a1114) },
+      uApplyOutputEncode: { value: 0 },
+      uExposure: { value: VISUAL_CONSTANTS.TONE_MAPPING_EXPOSURE },
+      uZenithP1: { value: new THREE.Color(0x2c3544) },
+      uMidP1: { value: new THREE.Color(0x4e5968) },
+      uHorizonP1: { value: new THREE.Color(0x8c96a4) },
+      uZenithP2: { value: new THREE.Color(0x14090c) },
+      uMidP2: { value: new THREE.Color(0x3d1416) },
+      uHorizonP2: { value: new THREE.Color(0x681e1a) },
       uMoonDir: { value: moonDir },
-      uMoonColor: { value: new THREE.Color(0xd9e4f4) },
+      uMoonColor: { value: new THREE.Color(0xfff1d6) },
     };
 
-    const geometry = new THREE.SphereGeometry(60, 32, 20);
+    const geometry = new THREE.SphereGeometry(60, 48, 28);
     const material = new THREE.ShaderMaterial({
       uniforms: this.uniforms,
       vertexShader: SKY_VERTEX_SHADER,
@@ -130,7 +215,12 @@ export class SkyDome {
     this.mesh.matrixAutoUpdate = true;
   }
 
-  update(cameraPos: THREE.Vector3, eclipseFactor: number, elapsedSec: number): void {
+  update(
+    cameraPos: THREE.Vector3,
+    eclipseFactor: number,
+    elapsedSec: number,
+    directMode = false,
+  ): void {
     const px = Number.isFinite(cameraPos.x) ? cameraPos.x : 0;
     const py = Number.isFinite(cameraPos.y) ? cameraPos.y : 0;
     const pz = Number.isFinite(cameraPos.z) ? cameraPos.z : 0;
@@ -143,6 +233,7 @@ export class SkyDome {
 
     const time = Number.isFinite(elapsedSec) ? elapsedSec : 0;
     this.uniforms.uTime.value = time % 1000;
+    this.uniforms.uApplyOutputEncode.value = directMode === true ? 1 : 0;
   }
 
   dispose(): void {
