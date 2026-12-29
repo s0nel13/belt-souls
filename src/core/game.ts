@@ -1125,16 +1125,25 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
 
   private startFogTransition(): void {
     const destination = this.level.fogEntryDestination;
+    const toX = finiteOr(destination.x, 0);
+    const toY = finiteOr(destination.y, 0);
+    const toZ = finiteOr(destination.z, LEVEL_CONSTANTS.FOG_GATE_Z);
+    const dist = Math.hypot(toX - this.player.position.x, toZ - this.player.position.z);
+    // Deliberate Dark Souls push-through pace (~2.0 m/s, 2.2..3.0 s total).
+    const durationSec = clamp(dist / 2.0, 2.2, 3.0);
+
     this.fogTransition = {
       elapsedSec: 0,
-      durationSec: 0.55,
+      durationSec,
       fromX: this.player.position.x,
       fromY: this.player.position.y,
       fromZ: this.player.position.z,
-      toX: finiteOr(destination.x, 0),
-      toY: finiteOr(destination.y, 0),
-      toZ: finiteOr(destination.z, LEVEL_CONSTANTS.FOG_GATE_Z),
+      toX,
+      toY,
+      toZ,
     };
+    this.hitstopRemainingSec = 0;
+    this.input.reset();
     this.camera.clearLockOn();
   }
 
@@ -1143,24 +1152,37 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
     if (!transition) return;
 
     transition.elapsedSec += dt;
-    const t = clamp(transition.elapsedSec / Math.max(transition.durationSec, 0.01), 0, 1);
+    const duration = Math.max(transition.durationSec, 0.01);
+    const t = clamp(transition.elapsedSec / duration, 0, 1);
     const eased = t * t * (3 - 2 * t);
     const x = lerp(transition.fromX, transition.toX, eased);
     const y = lerp(transition.fromY, transition.toY, eased);
     const z = lerp(transition.fromZ, transition.toZ, eased);
 
+    const prevX = this.player.position.x;
+    const prevZ = this.player.position.z;
     this.player.position.x = x;
     this.player.position.y = y;
     this.player.position.z = z;
     this.player.group.position.set(x, y, z);
 
     const yawDelta = angleDiff(this.player.yaw, Math.PI);
-    this.player.yaw = normalizeAngle(this.player.yaw + yawDelta * Math.min(1, t * 2));
+    this.player.yaw = normalizeAngle(this.player.yaw + yawDelta * Math.min(1, dt * 6));
     this.player.group.rotation.y = this.player.yaw;
+
+    const moveSpeed = dt > 1e-4 ? Math.hypot(x - prevX, z - prevZ) / dt : 2.0;
+    this.player.stepCinematicWalk(dt, Math.max(moveSpeed, 1.4));
+
+    // Keep the dormant boss breathing/idling in the distance while the player crosses the mist.
+    this.boss.update(dt, this.player.position, true, this.elapsedSec, this.resolveMoveFn);
 
     if (t >= 1) {
       this.fogTransition = null;
+      this.player.stepCinematicWalk(0, 0);
+      this.input.reset();
       enterFogGate(this);
+      // Boss waits briefly after the player steps out of the fog before attacking.
+      this.boss.startIntroWait(2.4);
     }
   }
 

@@ -405,6 +405,39 @@ export class Player {
   }
 
   /**
+   * Drive a slow, solemn walking animation and footsteps during scripted
+   * Souls-style fog-gate traversal without consuming player input or stamina.
+   * Pass `speed <= 0` when the traversal completes to return cleanly to IDLE.
+   */
+  stepCinematicWalk(dt: number, speed: number): void {
+    const step = clampDelta(dt);
+    const moving = Number.isFinite(speed) && speed > 0.05;
+    this.state = moving ? 'MOVE' : 'IDLE';
+    this.stateElapsed = 0;
+    this.attackHasActive = false;
+    this.trail.setActive(false);
+    this.trail.clear();
+    this.estusFlask.visible = false;
+
+    if (moving && step > 0) {
+      const animStep = step * 0.65;
+      this.walkPhase = (this.walkPhase + animStep * 5.2) % TWO_PI;
+      this.footstepTimer -= step;
+      if (this.footstepTimer <= 0) {
+        this.footstepTimer = 0.62;
+        this.events.emit('PLAYER_FOOTSTEP', {
+          position: { x: this.position.x, y: this.position.y, z: this.position.z },
+          sprinting: false,
+        });
+      }
+      this.updateVisuals(animStep, true, speed, false);
+    } else {
+      this.footstepTimer = 0.25;
+      this.updateVisuals(step, false, 0, false);
+    }
+  }
+
+  /**
    * Advance player simulation + animation for one frame. `dt` is clamped to
    * `<= 0.05`; all movement resolves through `resolveMove` when supplied.
    */

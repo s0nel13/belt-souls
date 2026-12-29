@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
   BOSS_CONSTANTS,
+  angleDiff,
   clamp,
   clampDelta,
+  distXZ,
   normalizeAngle,
 } from '../core/constants';
 import type {
@@ -39,6 +41,7 @@ const BOSS_SOULS_AWARDED = 1500;
 const PHASE2_VISUAL_SEC = 2.2;
 const BELT_SPARK_INTERVAL_SEC = 0.16;
 const BELT_IMPACT_PROGRESS = 0.0;
+const INTRO_WAIT_BREAK_DIST = 12.5;
 const TWO_PI = Math.PI * 2;
 const LOCK_ON_ID = 'boss_overlook';
 
@@ -80,6 +83,7 @@ export class Boss {
   private buckleSparkTimer = 0;
   private pendingBeltImpact = false;
   private pendingBeltImpactReverse = false;
+  private introWaitRemainingSec = 0;
 
   constructor(
     spawnPos: Vec3,
@@ -185,6 +189,17 @@ export class Boss {
     this.ai.activate();
   }
 
+  /**
+   * Brief Souls-style standoff right after the player emerges from the fog gate:
+   * boss stays active (HP bar & lock-on ready) and faces the player menacingly
+   * without immediately lunging until the timer expires, the player closes in,
+   * or the player attacks.
+   */
+  startIntroWait(durationSec = 2.4): void {
+    this.introWaitRemainingSec =
+      Number.isFinite(durationSec) && durationSec > 0 ? durationSec : 0;
+  }
+
   onPlayerHealStart(playerPos: Vec3, elapsedSec: number): HealPunishLogEntry | null {
     const log = this.ai.onPlayerHealStart(playerPos, elapsedSec);
     if (log && log.triggered) {
@@ -200,6 +215,7 @@ export class Boss {
     if (!this.isAlive() || this.ai.state === 'DORMANT') return false;
     if (attackId === this.lastPlayerAttackId) return false;
     this.lastPlayerAttackId = attackId;
+    this.introWaitRemainingSec = 0;
 
     this.rig.triggerHitFlash();
     const outcome = this.ai.applyDamage(payload.amount, payload.poiseDamage);
@@ -248,6 +264,7 @@ export class Boss {
     this.buckleSparkTimer = 0;
     this.pendingBeltImpact = false;
     this.pendingBeltImpactReverse = false;
+    this.introWaitRemainingSec = 0;
 
     this.rig.clearHitFlash();
     this.belt.clearTrail();
@@ -295,6 +312,42 @@ export class Boss {
     const safeElapsed = Number.isFinite(elapsedSec)
       ? Math.max(0, elapsedSec)
       : this.internalElapsed;
+
+    // Souls standoff right after fog entry: boss holds its ground and watches
+    // the player enter before launching into combat.
+    if (this.introWaitRemainingSec > 0 && this.isActive() && this.isAlive()) {
+      this.introWaitRemainingSec = Math.max(0, this.introWaitRemainingSec - step);
+      const dist = distXZ(this.ai.position, playerPos);
+      if (dist <= INTRO_WAIT_BREAK_DIST) {
+        this.introWaitRemainingSec = 0;
+      } else {
+        this.lastActiveHit = null;
+        const dx = playerPos.x - this.ai.position.x;
+        const dz = playerPos.z - this.ai.position.z;
+        if (Math.hypot(dx, dz) > 1e-4) {
+          const targetYaw = Math.atan2(dx, dz);
+          const factor = 1 - Math.exp(-3.2 * step);
+          this.ai.yaw = normalizeAngle(
+            this.ai.yaw + angleDiff(this.ai.yaw, targetYaw) * factor,
+          );
+        }
+        this.syncRigTransform();
+        const pose = this.poseScratch;
+        pose.state = 'IDLE';
+        pose.activeAttack = null;
+        pose.beltPhase = 'NONE';
+        pose.phaseProgress = 0;
+        pose.phase = this.ai.phase;
+        pose.holdElapsedSec = 0;
+        pose.walkPhase = this.walkPhase;
+        pose.healPunishFlash = 0;
+        this.rig.updatePose(pose, step);
+        this.rig.group.updateMatrixWorld(true);
+        this.rig.getRightHandWorldPos(this.scratchHand);
+        this.belt.update(step, this.scratchHand, this.ai.yaw, 'IDLE', 0, this.ai.phase, safeElapsed, 0);
+        return;
+      }
+    }
 
     const prev = this.scratchPrevPos;
     prev.x = this.ai.position.x;
