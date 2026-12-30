@@ -12,6 +12,10 @@ import type { MaterialLibrary } from '../graphics/materials';
 import { cloneStaticProp, type LoadedAssets } from '../graphics/assets';
 import type { FlameSource } from '../graphics/renderer';
 import { FogGateVisual } from '../graphics/fogGateShader';
+import {
+  createCrossedFlameGeometry,
+  createFlameShaderMaterial,
+} from '../graphics/flameShader';
 import { createRoadWorldColliders } from './colliders';
 
 /**
@@ -345,6 +349,7 @@ export class RoadToBossLevel {
   private readonly fogGate: FogGateVisual;
   private readonly flameSources: FlameSource[];
   private readonly flameTongues: FlameTongue[] = [];
+  private readonly flameUniformMaterials: THREE.ShaderMaterial[] = [];
   private readonly props: DestructibleProp[] = [];
   private readonly flameConeGeometry: THREE.BufferGeometry;
   private readonly flameMaterial: THREE.Material;
@@ -453,39 +458,43 @@ export class RoadToBossLevel {
     const unitBox = this.trackGeometry(new THREE.BoxGeometry(1, 1, 1));
     const unitCylinder = this.trackGeometry(new THREE.CylinderGeometry(1, 1, 1, 10));
     const unitSphere = this.trackGeometry(new THREE.SphereGeometry(1, 12, 8));
-    const flameCone = this.trackGeometry(new THREE.ConeGeometry(1, 1, 7));
-    flameCone.translate(0, 0.5, 0);
+    // Volumetric crossed-plane fire shader (zero polyhedral cone facets).
+    const flameCone = this.trackGeometry(createCrossedFlameGeometry());
 
     const flameMaterial = this.trackMaterial(
-      new THREE.MeshBasicMaterial({
-        color: 0xffa53a,
-        transparent: true,
-        opacity: 0.82,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-        toneMapped: false,
+      createFlameShaderMaterial({
+        phase: 0.0,
+        speed: 1.05,
+        intensity: 1.55,
+        coreColor: 0xfff0c2,
+        midColor: 0xff7818,
+        tipColor: 0x941b09,
       }),
     );
     const flameCoreMaterial = this.trackMaterial(
-      new THREE.MeshBasicMaterial({
-        color: 0xffe2a8,
-        transparent: true,
-        opacity: 0.9,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-        toneMapped: false,
+      createFlameShaderMaterial({
+        phase: 2.3,
+        speed: 1.35,
+        intensity: 1.75,
+        coreColor: 0xfff8dc,
+        midColor: 0xffa62e,
+        tipColor: 0xc83a0e,
       }),
     );
+    this.flameUniformMaterials.push(flameMaterial, flameCoreMaterial);
     this.flameConeGeometry = flameCone;
     this.flameMaterial = flameMaterial;
     this.flameCoreMaterial = flameCoreMaterial;
     const ashPileMaterial = this.trackMaterial(
       new THREE.MeshStandardMaterial({
-        color: 0x23252b,
-        metalness: 0,
-        roughness: 1,
+        color: 0x3b3836,
+        map: this.materials.ancientStone.map,
+        normalMap: this.materials.ancientStone.normalMap,
+        roughnessMap: this.materials.ancientStone.roughnessMap,
+        normalScale: new THREE.Vector2(1.1, 1.1),
+        metalness: 0.0,
+        roughness: 0.96,
+        envMapIntensity: 0.16,
       }),
     );
 
@@ -761,20 +770,26 @@ export class RoadToBossLevel {
 
     this.fogGate.update(time, this.sealed);
 
+    for (let i = 0; i < this.flameUniformMaterials.length; i++) {
+      const mat = this.flameUniformMaterials[i];
+      if (mat && mat.uniforms.uTime) {
+        mat.uniforms.uTime.value = time;
+      }
+    }
+
     for (let i = 0; i < this.flameTongues.length; i++) {
       const tongue = this.flameTongues[i];
       if (!tongue) continue;
       const wobble = Math.sin(time * tongue.speed + tongue.phase);
-      const wobble2 = Math.sin(time * tongue.speed * 1.9 + tongue.phase * 1.7);
-      const width = tongue.baseScaleX * (0.88 + 0.1 * wobble2);
+      const wobble2 = Math.sin(time * tongue.speed * 1.65 + tongue.phase * 1.7);
+      const width = tongue.baseScaleX * (0.92 + 0.08 * wobble2);
       tongue.mesh.scale.set(
         width,
-        tongue.baseScaleY * (0.84 + 0.18 * wobble + 0.06 * wobble2),
+        tongue.baseScaleY * (0.9 + 0.12 * wobble + 0.05 * wobble2),
         width,
       );
-      tongue.mesh.position.y = tongue.baseY + 0.035 * wobble;
-      tongue.mesh.rotation.y = time * 0.7 + tongue.phase;
-      tongue.mesh.rotation.z = 0.08 * wobble2;
+      tongue.mesh.position.y = tongue.baseY + 0.015 * wobble;
+      tongue.mesh.rotation.y = tongue.phase * 0.8 + Math.sin(time * 0.45 + tongue.phase) * 0.18;
     }
 
     if (step > 0) {
@@ -809,6 +824,7 @@ export class RoadToBossLevel {
     }
     this.clonedPropMaterials.length = 0;
     this.flameTongues.length = 0;
+    this.flameUniformMaterials.length = 0;
     this.props.length = 0;
   }
 
@@ -1217,16 +1233,41 @@ export class RoadToBossLevel {
     shape.lineTo(-0.33, -2.18);
     shape.lineTo(-0.47, -1.62);
     shape.closePath();
-    const geometry = new THREE.ShapeGeometry(shape, 1);
-    scaleGeometryUv(geometry, 1.2, 1.2);
+    const geometry = new THREE.ShapeGeometry(shape, 4);
+    // Map UVs cleanly to [0..1] x [0..1] so heraldic gold trim & cross align perfectly.
+    const pos = geometry.getAttribute('position') as THREE.BufferAttribute;
+    const uv = geometry.getAttribute('uv') as THREE.BufferAttribute | undefined;
+    if (uv) {
+      for (let i = 0; i < pos.count; i++) {
+        const px = pos.getX(i);
+        const py = pos.getY(i);
+        uv.setXY(i, (px + 0.48) / 0.96, 1 + py / 2.48);
+        // Gentle vertical cloth wave so banners catch rim/firelight instead of looking flat.
+        const droop = Math.max(0, -py / 2.48);
+        pos.setZ(i, Math.sin(droop * Math.PI * 2.1 + px * 2.2) * 0.055 * droop);
+      }
+      pos.needsUpdate = true;
+      uv.needsUpdate = true;
+    }
     geometry.computeVertexNormals();
     return this.trackGeometry(geometry);
   }
 
-  private createBannerRodGeometry(): THREE.CylinderGeometry {
-    const geometry = new THREE.CylinderGeometry(0.045, 0.045, 1.14, 6);
-    geometry.rotateZ(Math.PI / 2);
-    return this.trackGeometry(geometry);
+  private createBannerRodGeometry(): THREE.BufferGeometry {
+    const parts: THREE.BufferGeometry[] = [];
+    const bar = new THREE.CylinderGeometry(0.04, 0.04, 1.16, 8);
+    bar.rotateZ(Math.PI / 2);
+    parts.push(bar);
+    const leftFinial = new THREE.ConeGeometry(0.068, 0.16, 6);
+    leftFinial.rotateZ(Math.PI / 2);
+    leftFinial.translate(-0.63, 0, 0);
+    parts.push(leftFinial);
+    const rightFinial = new THREE.ConeGeometry(0.068, 0.16, 6);
+    rightFinial.rotateZ(-Math.PI / 2);
+    rightFinial.translate(0.63, 0, 0);
+    parts.push(rightFinial);
+    const merged = mergeSimpleGeometries(parts);
+    return this.trackGeometry(merged);
   }
 
   private createLancetArchGeometry(): THREE.ExtrudeGeometry {
@@ -2006,7 +2047,7 @@ export class RoadToBossLevel {
     addBanner(3.75, 4.85, -87.25, 0);
     const bannerMesh = new THREE.InstancedMesh(
       bannerGeometry,
-      this.materials.cloakBurgundy,
+      this.materials.bannerCloth ?? this.materials.cloakBurgundy,
       bannerTransforms.length,
     );
     bannerMesh.name = 'TatteredBanners';
@@ -2739,57 +2780,66 @@ export class RoadToBossLevel {
     );
     this.group.add(bonfire);
 
-    // Ash mound + ember bed.
-    this.addMesh(
-      bonfire,
-      unitSphere,
-      ashPileMaterial,
-      0,
-      0.06,
-      0,
-      1.0,
-      0.22,
-      1.0,
-      false,
-      true,
-    );
-    const emberBed = this.trackGeometry(
-      new THREE.CylinderGeometry(0.32, 0.58, 0.16, 10),
-    );
-    this.addMesh(
-      bonfire,
-      emberBed,
-      this.materials.emberGlow,
-      0,
-      0.12,
-      0,
-      1,
-      1,
-      1,
-      false,
-      false,
-    );
+    // Sculpted rough volcanic ash mound + ring of jagged hearth stones + glowing coal bed.
+    const moundGeo = this.trackGeometry(new THREE.SphereGeometry(0.95, 18, 10, 0, TAU, 0, Math.PI * 0.52));
+    const mPos = moundGeo.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < mPos.count; i++) {
+      const mx = mPos.getX(i);
+      const my = mPos.getY(i);
+      const mz = mPos.getZ(i);
+      const bump = 1 + Math.sin(mx * 7.3 + mz * 5.1) * 0.08 + Math.cos(mz * 9.4 - mx * 3.8) * 0.06;
+      mPos.setXYZ(i, mx * bump, my * 0.28 * bump, mz * bump);
+    }
+    mPos.needsUpdate = true;
+    moundGeo.computeVertexNormals();
+    this.addMesh(bonfire, moundGeo, ashPileMaterial, 0, -0.02, 0, 1, 1, 1, false, true);
 
-    // Scattered glowing embers.
+    const ringStoneGeo = this.trackGeometry(new THREE.DodecahedronGeometry(0.18, 0));
+    const stoneCount = 11;
+    for (let i = 0; i < stoneCount; i++) {
+      const ang = (i / stoneCount) * TAU + (i % 2) * 0.14;
+      const rad = 0.72 + Math.sin(i * 2.7) * 0.08;
+      const st = this.addMesh(
+        bonfire,
+        ringStoneGeo,
+        this.materials.ancientStone,
+        Math.cos(ang) * rad,
+        0.07,
+        Math.sin(ang) * rad,
+        1.1 + (i % 3) * 0.18,
+        0.65 + (i % 2) * 0.2,
+        0.95,
+        true,
+        true,
+      );
+      st.rotation.set(i * 0.6, ang, i * 0.4);
+    }
+
+    const coalMat = this.materials.coalBed ?? this.materials.emberGlow;
+    const emberBed = this.trackGeometry(new THREE.SphereGeometry(0.46, 14, 8, 0, TAU, 0, Math.PI * 0.52));
+    this.addMesh(bonfire, emberBed, coalMat, 0, 0.08, 0, 1.0, 0.36, 1.0, false, false);
+
+    // Scattered charred glowing coals.
     const emberOffsets: readonly (readonly [number, number, number])[] = [
-      [0.28, 0.18, 0.16],
-      [-0.24, 0.17, 0.22],
-      [0.14, 0.19, -0.3],
-      [-0.3, 0.16, -0.12],
+      [0.28, 0.14, 0.16],
+      [-0.24, 0.14, 0.22],
+      [0.14, 0.15, -0.3],
+      [-0.3, 0.13, -0.12],
+      [0.02, 0.16, 0.24],
     ];
     for (let i = 0; i < emberOffsets.length; i++) {
       const offset = emberOffsets[i];
       if (!offset) continue;
       const ember = this.addMesh(
         bonfire,
-        unitSphere,
-        this.materials.emberGlow,
+        ringStoneGeo,
+        coalMat,
         offset[0],
         offset[1],
         offset[2],
-        0.085,
-        0.06,
-        0.085,
+        0.48,
+        0.34,
+        0.42,
         false,
         false,
       );
@@ -2884,43 +2934,19 @@ export class RoadToBossLevel {
       coil.rotation.z = i * 1.1;
     }
 
-    // Animated flame tongues (emissive + bloom; no lights created here).
-    this.addFlameTongue(bonfire, flameCone, flameMaterial, 0, 0.2, 0, 0.3, 1.05, 0, 8.2);
-    this.addFlameTongue(
-      bonfire,
-      flameCone,
-      flameMaterial,
-      0.18,
-      0.18,
-      0.12,
-      0.2,
-      0.72,
-      1.4,
-      9.4,
-    );
-    this.addFlameTongue(
-      bonfire,
-      flameCone,
-      flameMaterial,
-      -0.16,
-      0.18,
-      -0.1,
-      0.18,
-      0.64,
-      2.7,
-      10.1,
-    );
+    // Volumetric shader flames (emissive + bloom; no lights created here).
+    this.addFlameTongue(bonfire, flameCone, flameMaterial, 0, 0.16, 0, 0.42, 1.25, 0, 3.8);
     this.addFlameTongue(
       bonfire,
       flameCone,
       flameCoreMaterial,
+      0.03,
+      0.18,
       0.02,
-      0.22,
-      0.04,
-      0.14,
-      0.78,
-      0.8,
-      11.3,
+      0.26,
+      0.92,
+      1.9,
+      4.6,
     );
   }
 
@@ -2943,12 +2969,23 @@ export class RoadToBossLevel {
     const steel = this.materials.wornSteel;
     const darkSteel = this.materials.darkSteel;
 
-    // Rack frame.
-    this.addMesh(rack, unitBox, wood, 0, 0.09, 0, 1.7, 0.18, 0.6);
-    this.addMesh(rack, unitBox, wood, -0.72, 0.82, 0, 0.14, 1.5, 0.14);
-    this.addMesh(rack, unitBox, wood, 0.72, 0.82, 0, 0.14, 1.5, 0.14);
-    this.addMesh(rack, unitBox, wood, 0, 1.58, 0, 1.72, 0.14, 0.16);
-    this.addMesh(rack, unitBox, wood, 0, 0.56, 0.17, 1.52, 0.1, 0.12);
+    // Weathered oak rack frame with tiled PBR UVs & forged iron collars.
+    const baseGeo = this.trackGeometry(createTiledBoxGeometry(1.74, 0.18, 0.62, 1.1));
+    const postGeo = this.trackGeometry(createTiledBoxGeometry(0.14, 1.5, 0.14, 0.9));
+    const topBarGeo = this.trackGeometry(createTiledBoxGeometry(1.76, 0.14, 0.18, 1.1));
+    const midBarGeo = this.trackGeometry(createTiledBoxGeometry(1.52, 0.1, 0.12, 1.0));
+    this.addMesh(rack, baseGeo, wood, 0, 0.09, 0, 1, 1, 1);
+    this.addMesh(rack, postGeo, wood, -0.72, 0.82, 0, 1, 1, 1);
+    this.addMesh(rack, postGeo, wood, 0.72, 0.82, 0, 1, 1, 1);
+    this.addMesh(rack, topBarGeo, wood, 0, 1.58, 0, 1, 1, 1);
+    this.addMesh(rack, midBarGeo, wood, 0, 0.56, 0.17, 1, 1, 1);
+    // Forged dark-iron bracket collars reinforcing joints.
+    this.addMesh(rack, unitBox, darkSteel, -0.72, 1.54, 0, 0.17, 0.06, 0.2);
+    this.addMesh(rack, unitBox, darkSteel, 0.72, 1.54, 0, 0.17, 0.06, 0.2);
+    this.addMesh(rack, unitBox, darkSteel, -0.72, 0.2, 0, 0.18, 0.06, 0.18);
+    this.addMesh(rack, unitBox, darkSteel, 0.72, 0.2, 0, 0.18, 0.06, 0.18);
+    this.addMesh(rack, unitBox, darkSteel, -0.72, 0.56, 0.17, 0.16, 0.12, 0.15);
+    this.addMesh(rack, unitBox, darkSteel, 0.72, 0.56, 0.17, 0.16, 0.12, 0.15);
 
     // Spare short sword.
     const spareSword = new THREE.Group();
@@ -3047,16 +3084,20 @@ export class RoadToBossLevel {
         1,
         1,
       );
+      const coalMat = this.materials.coalBed ?? this.materials.emberGlow;
+      const brazierCoalGeo = this.trackGeometry(
+        new THREE.SphereGeometry(0.41, 12, 6, 0, TAU, 0, Math.PI * 0.5),
+      );
       this.addMesh(
         brazier,
-        unitCylinder,
-        this.materials.emberGlow,
+        brazierCoalGeo,
+        coalMat,
         0,
-        1.39,
+        1.35,
         0,
-        0.36,
-        0.05,
-        0.36,
+        1,
+        0.34,
+        1,
         false,
         false,
       );
@@ -3067,43 +3108,31 @@ export class RoadToBossLevel {
         flameCone,
         flameMaterial,
         0,
-        1.4,
+        1.39,
         0,
-        0.23,
-        0.78,
+        0.34,
+        0.92,
         basePhase,
-        8.7,
-      );
-      this.addFlameTongue(
-        brazier,
-        flameCone,
-        flameMaterial,
-        0.14,
-        1.4,
-        0.08,
-        0.15,
-        0.52,
-        basePhase + 1.2,
-        9.8,
+        4.1,
       );
       this.addFlameTongue(
         brazier,
         flameCone,
         flameCoreMaterial,
-        -0.03,
+        0.02,
         1.41,
         -0.02,
-        0.1,
-        0.56,
-        basePhase + 0.5,
-        10.6,
+        0.2,
+        0.68,
+        basePhase + 1.4,
+        4.9,
       );
     }
   }
 
   private buildDestructibleProps(
     unitBox: THREE.BufferGeometry,
-    unitCylinder: THREE.BufferGeometry,
+    _unitCylinder: THREE.BufferGeometry,
     flameCone: THREE.BufferGeometry,
     flameMaterial: THREE.Material,
   ): void {
@@ -3124,6 +3153,47 @@ export class RoadToBossLevel {
       { kind: 'crate', x: -3.4, z: -80.5, rotationY: -0.32, radius: 0.62 },
     ];
 
+    const crateBodyGeo = this.trackGeometry(createTiledBoxGeometry(0.84, 0.84, 0.84, 0.92));
+    const crateBraceGeo = this.trackGeometry(createTiledBoxGeometry(0.09, 1.0, 0.045, 0.92));
+    const candelabraShaftGeo = this.trackGeometry(
+      new THREE.LatheGeometry(
+        [
+          new THREE.Vector2(0.001, 0),
+          new THREE.Vector2(0.28, 0),
+          new THREE.Vector2(0.26, 0.06),
+          new THREE.Vector2(0.18, 0.12),
+          new THREE.Vector2(0.075, 0.2),
+          new THREE.Vector2(0.048, 0.52),
+          new THREE.Vector2(0.072, 0.62),
+          new THREE.Vector2(0.046, 0.72),
+          new THREE.Vector2(0.042, 1.18),
+          new THREE.Vector2(0.068, 1.26),
+          new THREE.Vector2(0.04, 1.34),
+          new THREE.Vector2(0.044, 1.48),
+          new THREE.Vector2(0.001, 1.48),
+        ],
+        12,
+      ),
+    );
+    const candelabraArmGeo = this.trackGeometry(
+      new THREE.TorusGeometry(0.26, 0.024, 6, 12, Math.PI),
+    );
+    candelabraArmGeo.rotateZ(Math.PI);
+    const dripPanGeo = this.trackGeometry(
+      new THREE.CylinderGeometry(0.095, 0.045, 0.04, 10),
+    );
+    const waxCandleGeo = this.trackGeometry(
+      new THREE.CylinderGeometry(0.028, 0.033, 0.2, 8),
+    );
+    const waxMaterial = this.trackMaterial(
+      new THREE.MeshStandardMaterial({
+        color: 0xd9cbb0,
+        roughness: 0.72,
+        metalness: 0.0,
+        envMapIntensity: 0.35,
+      }),
+    );
+
     for (let i = 0; i < specs.length; i++) {
       const spec = specs[i];
       if (!spec) continue;
@@ -3134,124 +3204,120 @@ export class RoadToBossLevel {
       this.group.add(propGroup);
 
       if (spec.kind === 'crate') {
-        this.addMesh(
-          propGroup,
-          unitBox,
-          this.materials.woodProp,
-          0,
-          0.43,
-          0,
-          0.86,
-          0.86,
-          0.86,
-        );
-        this.addMesh(
-          propGroup,
-          unitBox,
-          this.materials.agedLeather,
-          0,
-          0.12,
-          0,
-          0.9,
-          0.08,
-          0.9,
-        );
-        this.addMesh(
-          propGroup,
-          unitBox,
-          this.materials.agedLeather,
-          0,
-          0.74,
-          0,
-          0.9,
-          0.08,
-          0.9,
-        );
+        // Real oak-plank PBR crate reinforced with forged iron corner straps.
+        this.addMesh(propGroup, crateBodyGeo, this.materials.woodProp, 0, 0.42, 0, 1, 1, 1);
+        // Iron perimeter bands & vertical corner angle irons.
+        this.addMesh(propGroup, unitBox, this.materials.darkSteel, 0, 0.1, 0, 0.89, 0.06, 0.89);
+        this.addMesh(propGroup, unitBox, this.materials.darkSteel, 0, 0.74, 0, 0.89, 0.06, 0.89);
+        for (let sx = -1; sx <= 1; sx += 2) {
+          for (let sz = -1; sz <= 1; sz += 2) {
+            this.addMesh(
+              propGroup,
+              unitBox,
+              this.materials.darkSteel,
+              sx * 0.425,
+              0.42,
+              sz * 0.425,
+              0.055,
+              0.87,
+              0.055,
+            );
+          }
+        }
+        // Weathered diagonal timber braces.
         const braceFront = this.addMesh(
           propGroup,
-          unitBox,
+          crateBraceGeo,
           this.materials.woodProp,
           0,
-          0.43,
-          0.445,
-          0.08,
-          1.02,
-          0.05,
+          0.42,
+          0.435,
+          1,
+          1,
+          1,
         );
         braceFront.rotation.z = 0.78;
-        const braceSide = this.addMesh(
+        const braceBack = this.addMesh(
           propGroup,
-          unitBox,
+          crateBraceGeo,
           this.materials.woodProp,
-          0.445,
-          0.43,
           0,
-          0.05,
-          1.02,
-          0.08,
+          0.42,
+          -0.435,
+          1,
+          1,
+          1,
         );
-        braceSide.rotation.x = 0.78;
+        braceBack.rotation.z = -0.78;
+        const braceSideR = this.addMesh(
+          propGroup,
+          crateBraceGeo,
+          this.materials.woodProp,
+          0.435,
+          0.42,
+          0,
+          1,
+          1,
+          1,
+        );
+        braceSideR.rotation.y = Math.PI / 2;
+        braceSideR.rotation.z = 0.78;
+        const braceSideL = this.addMesh(
+          propGroup,
+          crateBraceGeo,
+          this.materials.woodProp,
+          -0.435,
+          0.42,
+          0,
+          1,
+          1,
+          1,
+        );
+        braceSideL.rotation.y = Math.PI / 2;
+        braceSideL.rotation.z = -0.78;
       } else {
-        this.addMesh(
-          propGroup,
-          unitCylinder,
-          this.materials.darkSteel,
-          0,
-          0.06,
-          0,
-          0.34,
-          0.12,
-          0.34,
-        );
-        this.addMesh(
-          propGroup,
-          unitCylinder,
-          this.materials.darkSteel,
-          0,
-          0.78,
-          0,
-          0.055,
-          1.42,
-          0.055,
-        );
-        this.addMesh(
-          propGroup,
-          unitBox,
-          this.materials.darkSteel,
-          0,
-          1.5,
-          0,
-          0.78,
-          0.06,
-          0.06,
-        );
-        const cupX = [-0.34, 0, 0.34];
+        // Sculpted gothic wrought-iron candelabra with turned shaft, curved arms, ivory wax candles & shader flames.
+        this.addMesh(propGroup, candelabraShaftGeo, this.materials.darkSteel, 0, 0, 0, 1, 1, 1);
+        this.addMesh(propGroup, candelabraArmGeo, this.materials.darkSteel, 0, 1.48, 0, 1, 1, 1);
+        const cupX = [-0.26, 0, 0.26];
         for (let c = 0; c < cupX.length; c++) {
           const cx = cupX[c];
           if (cx === undefined) continue;
-          const cupY = cx === 0 ? 1.59 : 1.55;
+          const cupY = cx === 0 ? 1.5 : 1.48;
           this.addMesh(
             propGroup,
-            unitCylinder,
+            dripPanGeo,
             this.materials.darkSteel,
             cx,
             cupY,
             0,
-            0.075,
-            0.1,
-            0.075,
+            1,
+            1,
+            1,
+          );
+          const candleH = cx === 0 ? 1.15 : 0.92;
+          this.addMesh(
+            propGroup,
+            waxCandleGeo,
+            waxMaterial,
+            cx,
+            cupY + 0.02 + 0.1 * candleH,
+            0,
+            1,
+            candleH,
+            1,
           );
           this.addFlameTongue(
             propGroup,
             flameCone,
             flameMaterial,
             cx,
-            cupY + 0.06,
+            cupY + 0.02 + 0.2 * candleH,
             0,
             0.055,
-            0.17,
+            0.16,
             i * 1.7 + c * 1.3,
-            12.2,
+            4.8,
           );
         }
       }

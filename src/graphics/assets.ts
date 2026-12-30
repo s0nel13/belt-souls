@@ -22,6 +22,7 @@ export interface LoadedAssets {
     readonly castleBrick: PbrTextureSet;
     readonly rustyMetal: PbrTextureSet;
     readonly leather: PbrTextureSet;
+    readonly wood: PbrTextureSet;
   };
   readonly models: {
     readonly paladinKnight: GLTF | null;
@@ -52,7 +53,7 @@ export interface CharacterMaterialTweaks {
   readonly envMapIntensity?: number;
 }
 
-type TextureKey = 'cobblestone' | 'castleBrick' | 'rustyMetal' | 'leather';
+type TextureKey = 'cobblestone' | 'castleBrick' | 'rustyMetal' | 'leather' | 'wood';
 type TextureSlot = keyof PbrTextureSet;
 type ModelKey = 'paladinKnight' | 'bossOverseer';
 type PropKey = 'gothicStatue' | 'brassCandleholders' | 'kiteShield';
@@ -62,6 +63,7 @@ const TEXTURE_KEYS: readonly TextureKey[] = [
   'castleBrick',
   'rustyMetal',
   'leather',
+  'wood',
 ];
 const TEXTURE_SLOTS: readonly TextureSlot[] = ['diffuse', 'normal', 'roughness', 'ao'];
 const TEXTURE_DIRS: Readonly<Record<TextureKey, string>> = {
@@ -69,6 +71,7 @@ const TEXTURE_DIRS: Readonly<Record<TextureKey, string>> = {
   castleBrick: 'castle_brick',
   rustyMetal: 'rusty_metal',
   leather: 'leather',
+  wood: 'wood',
 };
 const MODEL_SPECS: ReadonlyArray<{ readonly key: ModelKey; readonly url: string }> = [
   { key: 'paladinKnight', url: './assets/models/paladin_knight.glb' },
@@ -247,6 +250,7 @@ export async function loadGameAssets(
     castleBrick: { diffuse: null, normal: null, roughness: null, ao: null },
     rustyMetal: { diffuse: null, normal: null, roughness: null, ao: null },
     leather: { diffuse: null, normal: null, roughness: null, ao: null },
+    wood: { diffuse: null, normal: null, roughness: null, ao: null },
   };
   const rawModels: Record<ModelKey, GLTF | null> = {
     paladinKnight: null,
@@ -347,6 +351,7 @@ export async function loadGameAssets(
       castleBrick: toSet('castleBrick'),
       rustyMetal: toSet('rustyMetal'),
       leather: toSet('leather'),
+      wood: toSet('wood'),
     },
     models: {
       paladinKnight: rawModels.paladinKnight,
@@ -378,6 +383,7 @@ export async function loadGameAssets(
       disposePbrSet(assets.textures.castleBrick);
       disposePbrSet(assets.textures.rustyMetal);
       disposePbrSet(assets.textures.leather);
+      disposePbrSet(assets.textures.wood);
 
       const disposeMaterial = (material: THREE.Material): void => {
         if (disposedMaterials.has(material)) return;

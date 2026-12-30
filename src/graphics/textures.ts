@@ -721,6 +721,160 @@ function buildBloodDecalTexture(): HTMLCanvasElement {
   return canvas;
 }
 
+function buildBannerAlbedo(): HTMLCanvasElement {
+  const { canvas, ctx } = createSurface(TEXTURE_SIZE);
+  const rng = mulberry32(4177);
+
+  // Rich weathered crimson-burgundy wool base with vertical soot darkening.
+  const grad = ctx.createLinearGradient(0, 0, 0, TEXTURE_SIZE);
+  grad.addColorStop(0, '#5e1a21');
+  grad.addColorStop(0.55, '#4c141a');
+  grad.addColorStop(0.84, '#2d0b0f');
+  grad.addColorStop(1, '#1a0709');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, TEXTURE_SIZE, TEXTURE_SIZE);
+
+  // Woven linen warp/weft thread grain.
+  for (let y = 0; y < TEXTURE_SIZE; y += 3) {
+    ctx.fillStyle = y % 6 === 0 ? 'rgba(255,220,210,0.04)' : 'rgba(0,0,0,0.08)';
+    ctx.fillRect(0, y, TEXTURE_SIZE, 1);
+  }
+  for (let x = 0; x < TEXTURE_SIZE; x += 4) {
+    ctx.fillStyle = x % 8 === 0 ? 'rgba(255,215,200,0.03)' : 'rgba(0,0,0,0.06)';
+    ctx.fillRect(x, 0, 1, TEXTURE_SIZE);
+  }
+
+  // Subtle dark soot/age mottling across the fabric.
+  for (let i = 0; i < 48; i++) {
+    const x = rng() * TEXTURE_SIZE;
+    const y = rng() * TEXTURE_SIZE;
+    const r = 28 + rng() * 90;
+    const blot = ctx.createRadialGradient(x, y, 0, x, y, r);
+    blot.addColorStop(0, `rgba(10,4,5,${0.08 + rng() * 0.2})`);
+    blot.addColorStop(1, 'rgba(10,4,5,0)');
+    ctx.fillStyle = blot;
+    ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+
+  // Tarnished antique gold embroidered side borders & top hem band.
+  ctx.fillStyle = 'rgba(176,138,68,0.82)';
+  ctx.fillRect(22, 0, 14, TEXTURE_SIZE);
+  ctx.fillRect(TEXTURE_SIZE - 36, 0, 14, TEXTURE_SIZE);
+  ctx.fillStyle = 'rgba(140,104,46,0.55)';
+  ctx.fillRect(46, 0, 5, TEXTURE_SIZE);
+  ctx.fillRect(TEXTURE_SIZE - 51, 0, 5, TEXTURE_SIZE);
+  ctx.fillStyle = 'rgba(170,132,64,0.72)';
+  ctx.fillRect(0, 18, TEXTURE_SIZE, 12);
+
+  // Subtle stitched diamond motif down both gold borders.
+  ctx.fillStyle = 'rgba(66,18,22,0.7)';
+  for (let y = 36; y < TEXTURE_SIZE; y += 28) {
+    ctx.fillRect(26, y, 6, 6);
+    ctx.fillRect(TEXTURE_SIZE - 32, y, 6, 6);
+  }
+
+  // Centered faded gothic sword-cross heraldic crest.
+  const cx = TEXTURE_SIZE * 0.5;
+  const cy = TEXTURE_SIZE * 0.36;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.fillStyle = 'rgba(182,142,72,0.72)';
+  ctx.strokeStyle = 'rgba(54,32,14,0.65)';
+  ctx.lineWidth = 3;
+
+  // Vertical diamond blade / spear.
+  ctx.beginPath();
+  ctx.moveTo(0, -108);
+  ctx.lineTo(18, -56);
+  ctx.lineTo(12, 128);
+  ctx.lineTo(0, 152);
+  ctx.lineTo(-12, 128);
+  ctx.lineTo(-18, -56);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Horizontal gothic cross-bar.
+  ctx.beginPath();
+  ctx.moveTo(-88, -28);
+  ctx.lineTo(-32, -16);
+  ctx.lineTo(32, -16);
+  ctx.lineTo(88, -28);
+  ctx.lineTo(68, 4);
+  ctx.lineTo(-68, 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Center ring.
+  ctx.beginPath();
+  ctx.arc(0, -8, 36, 0, Math.PI * 2);
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = 'rgba(182,142,72,0.68)';
+  ctx.stroke();
+  ctx.restore();
+
+  // Frayed soot gradient on the lower torn tails.
+  const tearGrad = ctx.createLinearGradient(0, TEXTURE_SIZE * 0.72, 0, TEXTURE_SIZE);
+  tearGrad.addColorStop(0, 'rgba(0,0,0,0)');
+  tearGrad.addColorStop(1, 'rgba(8,5,5,0.62)');
+  ctx.fillStyle = tearGrad;
+  ctx.fillRect(0, TEXTURE_SIZE * 0.72, TEXTURE_SIZE, TEXTURE_SIZE * 0.28);
+
+  addLuminanceNoise(ctx, 10, rng);
+  return canvas;
+}
+
+function buildCoalTextures(): { albedo: HTMLCanvasElement; emissive: HTMLCanvasElement } {
+  const { canvas: albedo, ctx: aCtx } = createSurface(VFX_TEXTURE_SIZE);
+  const { canvas: emissive, ctx: eCtx } = createSurface(VFX_TEXTURE_SIZE);
+  const rng = mulberry32(9913);
+
+  fillNoise(aCtx, [26, 22, 22], 14, rng);
+  eCtx.fillStyle = '#000000';
+  eCtx.fillRect(0, 0, VFX_TEXTURE_SIZE, VFX_TEXTURE_SIZE);
+
+  // Dark ash-crusted chunks.
+  for (let i = 0; i < 65; i++) {
+    const x = rng() * VFX_TEXTURE_SIZE;
+    const y = rng() * VFX_TEXTURE_SIZE;
+    const r = 8 + rng() * 20;
+    const v = 16 + Math.floor(rng() * 34);
+    aCtx.fillStyle = `rgb(${v},${v - 2},${v - 2})`;
+    aCtx.beginPath();
+    aCtx.arc(x, y, r, 0, Math.PI * 2);
+    aCtx.fill();
+  }
+
+  // Branching glowing molten ember fissures underneath the ash.
+  eCtx.lineCap = 'round';
+  for (let i = 0; i < 34; i++) {
+    let x = rng() * VFX_TEXTURE_SIZE;
+    let y = rng() * VFX_TEXTURE_SIZE;
+    const angle0 = rng() * Math.PI * 2;
+    const segs = 3 + Math.floor(rng() * 4);
+    eCtx.strokeStyle = rng() > 0.35 ? 'rgba(255,92,16,0.9)' : 'rgba(255,176,58,0.95)';
+    eCtx.lineWidth = 1.5 + rng() * 3.4;
+    aCtx.strokeStyle = 'rgba(255,100,24,0.65)';
+    aCtx.lineWidth = 2.0 + rng() * 2.5;
+    eCtx.beginPath();
+    aCtx.beginPath();
+    eCtx.moveTo(x, y);
+    aCtx.moveTo(x, y);
+    for (let s = 0; s < segs; s++) {
+      const ang = angle0 + (rng() - 0.5) * 1.1;
+      const len = 8 + rng() * 18;
+      x += Math.cos(ang) * len;
+      y += Math.sin(ang) * len;
+      eCtx.lineTo(x, y);
+      aCtx.lineTo(x, y);
+    }
+    eCtx.stroke();
+    aCtx.stroke();
+  }
+  return { albedo, emissive };
+}
+
 export class ProceduralTextures {
   readonly steelRoughness: THREE.CanvasTexture;
   readonly steelBump: THREE.CanvasTexture;
@@ -731,6 +885,9 @@ export class ProceduralTextures {
   readonly stoneNormal: THREE.CanvasTexture;
   readonly clothRoughness: THREE.CanvasTexture;
   readonly clothBump: THREE.CanvasTexture;
+  readonly bannerAlbedo: THREE.CanvasTexture;
+  readonly coalAlbedo: THREE.CanvasTexture;
+  readonly coalEmissive: THREE.CanvasTexture;
   readonly leatherBump: THREE.CanvasTexture;
   readonly leatherNormal: THREE.CanvasTexture;
   readonly sparkTexture: THREE.CanvasTexture;
@@ -740,6 +897,7 @@ export class ProceduralTextures {
 
   constructor() {
     const leatherHeight = buildLeatherBump();
+    const coal = buildCoalTextures();
     this.steelRoughness = this.register(buildSteelRoughness(), true, false);
     this.steelBump = this.register(buildSteelBump(), true, false);
     this.steelNormal = this.register(heightCanvasToNormalCanvas(buildSteelHeight(), 0.85), true, false);
@@ -749,6 +907,9 @@ export class ProceduralTextures {
     this.stoneNormal = this.register(heightCanvasToNormalCanvas(buildStoneHeight(), 0.8), true, false);
     this.clothRoughness = this.register(buildClothRoughness(), true, false);
     this.clothBump = this.register(buildClothBump(), true, false);
+    this.bannerAlbedo = this.register(buildBannerAlbedo(), false, true);
+    this.coalAlbedo = this.register(coal.albedo, true, true);
+    this.coalEmissive = this.register(coal.emissive, true, true);
     this.leatherBump = this.register(leatherHeight, true, false);
     this.leatherNormal = this.register(heightCanvasToNormalCanvas(leatherHeight, 0.85), true, false);
     this.sparkTexture = this.register(buildSparkTexture(), false, true);

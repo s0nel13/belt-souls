@@ -18,6 +18,8 @@ export class MaterialLibrary {
   readonly cloakCharcoal: THREE.MeshStandardMaterial;
   readonly agedLeather: THREE.MeshStandardMaterial;
   readonly woodProp: THREE.MeshStandardMaterial;
+  readonly bannerCloth: THREE.MeshStandardMaterial;
+  readonly coalBed: THREE.MeshStandardMaterial;
   readonly emberGlow: THREE.MeshStandardMaterial;
   readonly eyeGlow: THREE.MeshStandardMaterial;
   readonly buckleGlow: THREE.MeshStandardMaterial;
@@ -127,12 +129,39 @@ export class MaterialLibrary {
 
     this.woodProp = this.track(
       new THREE.MeshStandardMaterial({
-        color: 0x423023,
+        color: 0x5c4636,
         metalness: 0.0,
-        roughness: 0.9,
+        roughness: 0.88,
         bumpMap: textures.leatherBump,
         bumpScale: 0.04,
-        envMapIntensity: 0.25,
+        envMapIntensity: 0.3,
+      }),
+    );
+
+    this.bannerCloth = this.track(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        metalness: 0.04,
+        roughness: 0.88,
+        side: THREE.DoubleSide,
+        map: textures.bannerAlbedo,
+        roughnessMap: textures.clothRoughness,
+        bumpMap: textures.clothBump,
+        bumpScale: 0.035,
+        envMapIntensity: 0.42,
+      }),
+    );
+
+    this.coalBed = this.track(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: textures.coalAlbedo,
+        emissive: 0xff7020,
+        emissiveMap: textures.coalEmissive,
+        emissiveIntensity: 1.55,
+        roughness: 0.94,
+        metalness: 0.05,
+        envMapIntensity: 0.15,
       }),
     );
 
@@ -244,6 +273,20 @@ export class MaterialLibrary {
     this.agedLeather.aoMapIntensity = 0.85;
     this.agedLeather.envMapIntensity = 0.45;
     this.agedLeather.needsUpdate = true;
+
+    // Aged weathered oak planks PBR for crates and weapon rack.
+    const wood = assets.textures.wood;
+    this.woodProp.map = wood.diffuse ?? this.woodProp.map;
+    this.woodProp.normalMap = wood.normal ?? this.woodProp.normalMap;
+    this.woodProp.roughnessMap = wood.roughness ?? this.woodProp.roughnessMap;
+    this.woodProp.aoMap = wood.ao ?? this.woodProp.aoMap;
+    this.woodProp.color.setHex(0x8c735a);
+    this.woodProp.roughness = 0.86;
+    this.woodProp.metalness = 0.0;
+    this.woodProp.normalScale.set(1.25, 1.25);
+    this.woodProp.aoMapIntensity = 0.85;
+    this.woodProp.envMapIntensity = 0.36;
+    this.woodProp.needsUpdate = true;
   }
 
   private track(material: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
