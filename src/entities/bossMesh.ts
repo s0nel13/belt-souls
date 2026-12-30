@@ -100,12 +100,17 @@ export class BossMeshRig {
   private readonly flashMaterial: THREE.MeshStandardMaterial;
   private readonly eyeMaterial: THREE.MeshStandardMaterial;
   private readonly coreMaterial: THREE.MeshStandardMaterial;
+  private readonly leftCleaverGroup = new THREE.Group();
+  private readonly leftBladeRuneMaterial: THREE.MeshStandardMaterial;
+  private readonly bossMaterials: MaterialLibrary;
 
   // Optional rigged GLTF boss (procedural overseer remains the fallback).
   private gltfRig: RiggedCharacterInstance | null = null;
   private gltfAction: THREE.AnimationAction | null = null;
   private gltfActionKey = '';
   private gltfRightHand: THREE.Object3D | null = null;
+  private gltfLeftSwordSocket: THREE.Group | null = null;
+  private readonly scratchScale = new THREE.Vector3();
   private gltfBeltPhase: BeltSlamPhase = 'NONE';
   private readonly gltfFlashTargets: FlashTarget[] = [];
   private readonly gltfMaterials: GltfMaterialState[] = [];
@@ -139,7 +144,16 @@ export class BossMeshRig {
     this.eyeMaterial.name = 'BossEyeGlow';
     this.coreMaterial = materials.emberGlow.clone();
     this.coreMaterial.name = 'BossEmberCoreGlow';
-    this.ownedMaterials.push(this.eyeMaterial, this.coreMaterial);
+    this.leftBladeRuneMaterial = new THREE.MeshStandardMaterial({
+      name: 'BossCleaverRune',
+      color: 0x3b0b0c,
+      emissive: 0xff3b1e,
+      emissiveIntensity: 0.25,
+      roughness: 0.35,
+      metalness: 0.2,
+    });
+    this.bossMaterials = materials;
+    this.ownedMaterials.push(this.eyeMaterial, this.coreMaterial, this.leftBladeRuneMaterial);
 
     this.proceduralRoot.name = 'BossProceduralRoot';
     this.group.add(this.proceduralRoot);
@@ -150,6 +164,7 @@ export class BossMeshRig {
     this.buildArms(materials);
     this.buildLegs(materials);
     this.buildCloak(materials);
+    this.buildLeftCleaver(materials);
 
     // Initial rest pose before the first updatePose call.
     this.torsoPivot.rotation.set(0.2, 0, 0);
@@ -212,6 +227,31 @@ export class BossMeshRig {
     this.group.add(rig.root);
 
     this.gltfRightHand = rig.findBone(['RightHand', 'hand.R', 'DEF-hand.R', 'handslot.r']);
+
+    // Mount the 2.1m dark-steel executioner cleaver to a counter-scaled socket on LeftHand.
+    const leftHand = rig.findBone(['LeftHand', 'hand.L', 'DEF-hand.L', 'handslot.l']);
+    const swordSocket = new THREE.Group();
+    swordSocket.name = 'BossLeftSwordSocket';
+    if (leftHand) {
+      leftHand.add(swordSocket);
+    } else {
+      rig.root.add(swordSocket);
+      swordSocket.position.set(0.65, 1.45, 0.2);
+    }
+    this.leftCleaverGroup.removeFromParent();
+    swordSocket.add(this.leftCleaverGroup);
+    // LeftHand bone +Y runs along arm/fingers; rotating +PI/2 around X aims blade forward (+Z).
+    this.leftCleaverGroup.position.set(0, 0.14, 0.04);
+    this.leftCleaverGroup.rotation.set(Math.PI * 0.5, 0.12, 0.08);
+    this.group.updateMatrixWorld(true);
+    if (swordSocket.parent) {
+      this.scratchScale.setFromMatrixScale(swordSocket.parent.matrixWorld);
+      const sx = Math.abs(this.scratchScale.x) > 1e-5 ? 1 / this.scratchScale.x : 1;
+      const sy = Math.abs(this.scratchScale.y) > 1e-5 ? 1 / this.scratchScale.y : 1;
+      const sz = Math.abs(this.scratchScale.z) > 1e-5 ? 1 / this.scratchScale.z : 1;
+      swordSocket.scale.set(sx, sy, sz);
+    }
+    this.gltfLeftSwordSocket = swordSocket;
 
     const seenMaterials = new Set<THREE.MeshStandardMaterial>();
     rig.model.traverse((object) => {
@@ -1103,7 +1143,116 @@ export class BossMeshRig {
   // ---------------------------------------------------------------------------
   // Rigged GLTF animation + helpers
   // ---------------------------------------------------------------------------
+  private buildLeftCleaver(materials: MaterialLibrary): void {
+    this.leftCleaverGroup.name = 'BossExecutionerCleaver';
+    this.handL.add(this.leftCleaverGroup);
+
+    const ironMat = materials.darkSteel;
+    const edgeMat = materials.wornSteel;
+    const gripMat = materials.agedLeather;
+
+    // Pommel ring + spherical counterweight.
+    this.addMesh(
+      this.leftCleaverGroup,
+      new THREE.SphereGeometry(0.068, 10, 8),
+      ironMat,
+      'cleaverPommel',
+      0,
+      -0.36,
+      0,
+    );
+    const pommelRing = this.addMesh(
+      this.leftCleaverGroup,
+      new THREE.TorusGeometry(0.078, 0.016, 6, 12),
+      edgeMat,
+      'cleaverPommelRing',
+      0,
+      -0.36,
+      0,
+    );
+    pommelRing.rotation.y = HALF_PI;
+
+    // Wrapped long leather grip.
+    this.addMesh(
+      this.leftCleaverGroup,
+      new THREE.CylinderGeometry(0.036, 0.044, 0.56, 8),
+      gripMat,
+      'cleaverGrip',
+      0,
+      -0.06,
+      0,
+    );
+
+    // Heavy spiked gothic crossguard.
+    const guardShape = new THREE.Shape();
+    guardShape.moveTo(-0.27, 0.0);
+    guardShape.lineTo(-0.21, 0.055);
+    guardShape.lineTo(0.21, 0.055);
+    guardShape.lineTo(0.27, 0.0);
+    guardShape.lineTo(0.2, -0.045);
+    guardShape.lineTo(-0.2, -0.045);
+    guardShape.closePath();
+    const guardGeo = new THREE.ExtrudeGeometry(guardShape, {
+      depth: 0.05,
+      bevelEnabled: true,
+      bevelThickness: 0.014,
+      bevelSize: 0.014,
+      bevelSegments: 2,
+    });
+    guardGeo.center();
+    this.addMesh(this.leftCleaverGroup, guardGeo, ironMat, 'cleaverGuard', 0, 0.22, 0);
+
+    // Wide beveled executioner cleaver blade (~1.68 m blade, ~2.1 m total weapon length).
+    const bladeShape = new THREE.Shape();
+    bladeShape.moveTo(-0.08, 0.0);
+    bladeShape.lineTo(0.08, 0.0);
+    bladeShape.lineTo(0.115, 0.55);
+    bladeShape.lineTo(0.138, 1.15);
+    bladeShape.lineTo(0.15, 1.48); // broad flared executioner front
+    bladeShape.lineTo(0.05, 1.66); // clipped diagonal point
+    bladeShape.lineTo(-0.075, 1.6); // flat-notched back spine
+    bladeShape.lineTo(-0.09, 1.24);
+    bladeShape.lineTo(-0.062, 1.18); // brutal spine notch
+    bladeShape.lineTo(-0.095, 1.1);
+    bladeShape.lineTo(-0.082, 0.55);
+    bladeShape.closePath();
+    const bladeGeo = new THREE.ExtrudeGeometry(bladeShape, {
+      depth: 0.032,
+      bevelEnabled: true,
+      bevelThickness: 0.018,
+      bevelSize: 0.014,
+      bevelSegments: 2,
+    });
+    bladeGeo.translate(0, 0, -0.016);
+    this.addMesh(this.leftCleaverGroup, bladeGeo, ironMat, 'cleaverBlade', 0, 0.23, 0);
+
+    // Bright worn steel cutting edge running down the front side.
+    const edgeGeo = new THREE.BoxGeometry(0.026, 1.42, 0.014);
+    this.addMesh(this.leftCleaverGroup, edgeGeo, edgeMat, 'cleaverEdge', 0.132, 0.96, 0).rotation.z =
+      -0.025;
+
+    // Etched glowing crimson-ember rune strip on both blade faces (ignites in Phase 2!).
+    const runeGeo = new THREE.BoxGeometry(0.022, 1.08, 0.074);
+    this.addMesh(
+      this.leftCleaverGroup,
+      runeGeo,
+      this.leftBladeRuneMaterial,
+      'cleaverRuneStrip',
+      0.012,
+      0.92,
+      0,
+    );
+
+    // Suppress unused parameter lint if future refactors inspect bossMaterials.
+    void this.bossMaterials;
+  }
+
   private disposeGltf(): void {
+    this.leftCleaverGroup.removeFromParent();
+    this.handL.add(this.leftCleaverGroup);
+    this.leftCleaverGroup.position.set(0, 0, 0);
+    this.leftCleaverGroup.rotation.set(0, 0, 0);
+    this.gltfLeftSwordSocket = null;
     if (this.gltfRig) {
       this.gltfRig.dispose();
       this.gltfRig = null;
@@ -1217,6 +1366,12 @@ export class BossMeshRig {
       const hop = Math.sin(clamp(progress, 0, 1) * Math.PI);
       rig.root.position.y = hop * 0.42;
       rig.root.rotation.x = 0.2 * hop;
+    } else if (state === 'ATTACK' && (activeAttack === 'CLOSE_SWIPE' || activeAttack === 'DOUBLE_SLASH')) {
+      // Aggressive torso lean/twist drives the LeftHand executioner cleaver cleanly forward.
+      const swing = Math.sin(clamp(progress, 0, 1) * Math.PI);
+      rig.root.rotation.x = 0.1 * swing;
+      rig.root.rotation.y = activeAttack === 'CLOSE_SWIPE' ? -0.22 * swing : Math.sin(progress * Math.PI * 2) * 0.18;
+      chargeGlow = Math.max(chargeGlow, 0.18 * swing);
     } else if (
       state === 'ATTACK' &&
       (activeAttack === 'MAGIC_SPEARS' || activeAttack === 'MAGIC_PILLARS')
@@ -1339,6 +1494,10 @@ export class BossMeshRig {
 
     rig.mixer.update(step);
     this.applyGltfMaterials(p2Blend, healFlash, chargeGlow);
+    // Ignite the executioner cleaver's etched crimson rune brightly in Phase 2 and on swings.
+    const runeTarget = 0.2 + p2Blend * 2.1 + chargeGlow * 0.9 + healFlash * 1.4;
+    this.leftBladeRuneMaterial.emissiveIntensity = runeTarget;
+    void this.gltfLeftSwordSocket;
   }
 
   private applyGltfMaterials(p2Blend: number, healFlash: number, chargeGlow = 0): void {
