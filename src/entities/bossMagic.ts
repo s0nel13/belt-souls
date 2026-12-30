@@ -28,7 +28,7 @@ const SPEAR_TURN_RATE = BOSS_CONSTANTS.MAGIC_SPEARS.HOMING_TURN_RATE;
 const SPEAR_HIT_RADIUS = BOSS_CONSTANTS.MAGIC_SPEARS.HIT_RADIUS + PLAYER_CONSTANTS.RADIUS;
 const SPEAR_MAX_LIFE = BOSS_CONSTANTS.MAGIC_SPEARS.MAX_LIFE_SEC;
 
-const PILLAR_COUNT = BOSS_CONSTANTS.MAGIC_PILLARS.COUNT;
+const PILLAR_COUNT = BOSS_CONSTANTS.MAGIC_PILLARS.COUNT * 2; // pool supports STRIKE + REVERSE_STRIKE overlap
 const PILLAR_TELEGRAPH_SEC = BOSS_CONSTANTS.MAGIC_PILLARS.TELEGRAPH_SEC;
 const PILLAR_ERUPT_SEC = BOSS_CONSTANTS.MAGIC_PILLARS.ERUPT_SEC;
 const PILLAR_RADIUS = BOSS_CONSTANTS.MAGIC_PILLARS.RADIUS;
@@ -404,7 +404,7 @@ export class BossMagicSystem {
     for (let i = 0; i < this.spears.length; i++) {
       const slot = this.spears[i];
       const off = SPEAR_SHOULDER_OFFSETS[i] ?? { x: 0, y: 3.4, z: 0 };
-      if (!slot) continue;
+      if (!slot || slot.state === 'FLYING') continue;
       slot.state = 'HOVER';
       slot.life = 0;
       slot.sparkTimer = 0;
