@@ -91,13 +91,14 @@ void main() {
   float noise = n1 * 0.65 + n2 * 0.35;
 
   // Tapered teardrop width: full near base, pinching gracefully toward the tip.
+  // Note: GLSL ES forbids pow(0, p) and smoothstep(hi, lo, x) — keep all edges ascending!
   float lateralWarp = (noise - 0.48) * mix(0.28, 0.92, y);
-  float halfWidth = mix(0.86, 0.04, pow(max(y, 0.0), 0.72));
+  float halfWidth = mix(0.86, 0.04, pow(max(y, 0.0001), 0.72));
   float dist = abs(x + lateralWarp) / max(halfWidth, 0.06);
 
-  float body = smoothstep(1.0, 0.14, dist);
+  float body = 1.0 - smoothstep(0.14, 1.0, dist);
   float baseFade = smoothstep(0.0, 0.14, y);
-  float topFade = smoothstep(1.0, 0.22, y + (noise - 0.5) * 0.45);
+  float topFade = 1.0 - smoothstep(0.22, 1.0, y + (noise - 0.5) * 0.45);
   float alpha = body * baseFade * topFade;
 
   // Carve hollow wisps in the upper half for believable fire tongues.
@@ -109,14 +110,14 @@ void main() {
   if (alpha < 0.015) discard;
 
   // Heat gradient: hot ivory-gold core -> rich amber-orange -> deep ember crimson tips.
-  float coreMask = smoothstep(0.55, 0.0, dist) * smoothstep(0.65, 0.05, y);
+  float coreMask = (1.0 - smoothstep(0.0, 0.55, dist)) * (1.0 - smoothstep(0.05, 0.65, y));
   float heat = clamp(alpha * 0.85 + coreMask * 0.65 + (1.0 - y) * 0.22, 0.0, 1.35);
 
   vec3 col = mix(uTipColor, uMidColor, smoothstep(0.15, 0.62, heat));
   col = mix(col, uCoreColor, smoothstep(0.68, 1.15, heat));
 
   // Clamp final HDR energy so bloom stays warm and never blows out into white polygons.
-  vec3 finalColor = clamp(col * alpha * uIntensity, vec3(0.0), vec3(2.8));
+  vec3 finalColor = clamp(col * alpha * uIntensity, vec3(0.0), vec3(2.4));
   gl_FragColor = vec4(finalColor, alpha);
 }
 `;
@@ -194,6 +195,6 @@ export function createFlameShaderMaterial(
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
     toneMapped: true,
-    fog: true,
+    fog: false,
   });
 }
