@@ -113,9 +113,11 @@ export class BossMeshRig {
   private gltfSpine02: THREE.Object3D | null = null;
   private gltfLeftArm: THREE.Object3D | null = null;
   private gltfLeftForeArm: THREE.Object3D | null = null;
+  private gltfRightArm: THREE.Object3D | null = null;
   private readonly savedSpine02Quat = new THREE.Quaternion();
   private readonly savedLeftArmQuat = new THREE.Quaternion();
   private readonly savedLeftForeArmQuat = new THREE.Quaternion();
+  private readonly savedRightArmQuat = new THREE.Quaternion();
   private hasSavedCleaverPose = false;
   private readonly scratchScale = new THREE.Vector3();
   private readonly vAxisWorld = new THREE.Vector3();
@@ -242,6 +244,7 @@ export class BossMeshRig {
     this.gltfSpine02 = rig.findBone(['Spine02', 'Spine2', 'mixamorig:Spine2']);
     this.gltfLeftArm = rig.findBone(['LeftArm', 'upperarm.L', 'mixamorig:LeftArm']);
     this.gltfLeftForeArm = rig.findBone(['LeftForeArm', 'forearm.L', 'mixamorig:LeftForeArm']);
+    this.gltfRightArm = rig.findBone(['RightArm', 'upperarm.R', 'mixamorig:RightArm']);
 
     // Collect ONLY boss_overseer.glb's own cloned materials BEFORE attaching leftCleaverGroup,
     // otherwise shared MaterialLibrary materials (darkSteel, wornSteel, agedLeather) get
@@ -1282,6 +1285,7 @@ export class BossMeshRig {
     this.gltfSpine02 = null;
     this.gltfLeftArm = null;
     this.gltfLeftForeArm = null;
+    this.gltfRightArm = null;
     this.hasSavedCleaverPose = false;
     this.gltfBeltPhase = 'NONE';
     this.gltfFlashTargets.length = 0;
@@ -1514,6 +1518,7 @@ export class BossMeshRig {
       if (this.gltfSpine02) this.gltfSpine02.quaternion.copy(this.savedSpine02Quat);
       if (this.gltfLeftArm) this.gltfLeftArm.quaternion.copy(this.savedLeftArmQuat);
       if (this.gltfLeftForeArm) this.gltfLeftForeArm.quaternion.copy(this.savedLeftForeArmQuat);
+      if (this.gltfRightArm) this.gltfRightArm.quaternion.copy(this.savedRightArmQuat);
       this.hasSavedCleaverPose = false;
     }
 
@@ -1536,6 +1541,66 @@ export class BossMeshRig {
     const runeTarget = 0.2 + p2Blend * 2.1 + chargeGlow * 0.9 + healFlash * 1.4;
     this.leftBladeRuneMaterial.emissiveIntensity = runeTarget;
     void this.gltfLeftSwordSocket;
+  }
+
+  /**
+   * Drive the boss rig during the summoner-trap execution cutscene (dash ->
+   * throat grab & hoist -> executioner cleaver finish). Safe against 120 FPS
+   * accumulation via savedQuat restore/capture.
+   */
+  updateExecutionPose(
+    phase: 'PAUSE_MATERIALIZE' | 'BOSS_DASH' | 'BOSS_GRAB_HOLD' | 'BOSS_CLEAVE',
+    rawProgress: number,
+    rawDt: number,
+  ): void {
+    const dt = clampDelta(rawDt);
+    const p = clamp(rawProgress, 0, 1);
+    const rig = this.gltfRig;
+    if (!rig) return;
+
+    if (this.hasSavedCleaverPose) {
+      if (this.gltfSpine02) this.gltfSpine02.quaternion.copy(this.savedSpine02Quat);
+      if (this.gltfLeftArm) this.gltfLeftArm.quaternion.copy(this.savedLeftArmQuat);
+      if (this.gltfLeftForeArm) this.gltfLeftForeArm.quaternion.copy(this.savedLeftForeArmQuat);
+      if (this.gltfRightArm) this.gltfRightArm.quaternion.copy(this.savedRightArmQuat);
+      this.hasSavedCleaverPose = false;
+    }
+
+    const candidates =
+      phase === 'BOSS_DASH' ? ['Sprint_Loop', 'Jog_Fwd_Loop'] : ['Sword_Idle', 'Idle_Loop'];
+    const key = phase === 'BOSS_DASH' ? 'EXEC:DASH' : 'EXEC:STANCE';
+    if (key !== this.gltfActionKey) {
+      this.startGltfAction(rig, candidates, key, true, false, phase === 'BOSS_DASH' ? 1.45 : 1);
+    }
+
+    rig.root.position.set(0, 0, 0);
+    rig.root.rotation.set(0, 0, 0);
+    rig.mixer.update(dt);
+
+    if (phase === 'BOSS_GRAB_HOLD' || phase === 'BOSS_CLEAVE') {
+      if (this.gltfSpine02) this.savedSpine02Quat.copy(this.gltfSpine02.quaternion);
+      if (this.gltfLeftArm) this.savedLeftArmQuat.copy(this.gltfLeftArm.quaternion);
+      if (this.gltfLeftForeArm) this.savedLeftForeArmQuat.copy(this.gltfLeftForeArm.quaternion);
+      if (this.gltfRightArm) this.savedRightArmQuat.copy(this.gltfRightArm.quaternion);
+      this.hasSavedCleaverPose = true;
+
+      if (phase === 'BOSS_GRAB_HOLD') {
+        const k = ease01(clamp(p / 0.35, 0, 1));
+        this.applyModelDeltaRotation(this.gltfRightArm, rig.root, 1, 0, 0, lerp(0, -1.75, k));
+        this.applyModelDeltaRotation(this.gltfSpine02, rig.root, 1, 0, 0, lerp(0, -0.08, k));
+        this.applyModelDeltaRotation(this.gltfLeftArm, rig.root, 1, 0, 0, lerp(0, -2.35, k));
+        this.applyModelDeltaRotation(this.gltfLeftForeArm, rig.root, 1, 0, 0, lerp(0, -0.3, k));
+      } else {
+        const s = ease01(clamp(p / 0.44, 0, 1));
+        this.applyModelDeltaRotation(this.gltfRightArm, rig.root, 1, 0, 0, lerp(-1.75, -0.5, s));
+        this.applyModelDeltaRotation(this.gltfSpine02, rig.root, 1, 0, 0, lerp(-0.08, 0.28, s));
+        this.applyModelDeltaRotation(this.gltfLeftArm, rig.root, 1, 0, 0, lerp(-2.35, -0.68, s));
+        this.applyModelDeltaRotation(this.gltfLeftForeArm, rig.root, 1, 0, 0, lerp(-0.3, -0.06, s));
+      }
+    }
+
+    this.applyGltfMaterials(this.phaseBlend, 0, 0);
+    this.leftBladeRuneMaterial.emissiveIntensity = 0.65 + (phase === 'BOSS_CLEAVE' ? 1.8 : 0.6);
   }
 
   private applyModelDeltaRotation(

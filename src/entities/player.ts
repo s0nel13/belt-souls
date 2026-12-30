@@ -485,6 +485,59 @@ export class Player {
   }
 
   /**
+   * Pose the player helplessly during the summoner-trap execution cutscene
+   * (stunned idle/hit-heavy pose, hoisted upward during the throat grab).
+   */
+  stepExecutionVictim(dt: number, liftY: number, faceYaw: number): void {
+    const step = clampDelta(dt);
+    this.state = 'STAGGERED';
+    this.stateElapsed = 0;
+    this.attackHasActive = false;
+    this.estusFlask.visible = false;
+    this.yaw = normalizeAngle(faceYaw);
+    this.position.y = Math.max(0, Number.isFinite(liftY) ? liftY : 0);
+    this.updateGroupTransform();
+    this.updateVisuals(step, false, 0, false);
+    this.group.updateMatrixWorld(true);
+  }
+
+  /**
+   * Guaranteed fatal execution hit for the summoner-trap cutscene: bypasses
+   * roll i-frames and any dev god-mode flag, emitting the standard PLAYER_DIED
+   * event so YOU DIED / souls loss / respawn run identically to normal death.
+   */
+  forceExecutionKill(sourcePos: Vec3): void {
+    if (this.state === 'DEAD' || this.hp <= 0) return;
+    const fatalAmount = Math.max(this.maxHp, this.hp, 100);
+    this.hp = 0;
+    this.attackHasActive = false;
+    this.trail.setActive(false);
+    this.trail.clear();
+    resetComboChain(this.comboChain);
+    if (this.estus.active) this.estus.active = false;
+    this.healMoving = false;
+    this.knockbackSpeed = 0;
+    this.state = 'DEAD';
+    this.stateElapsed = 0;
+    this.gltfOneShotSeq += 1;
+
+    this.events.emit('PLAYER_DAMAGED', {
+      amount: fatalAmount,
+      poiseDamage: 0,
+      guardBreaksShield: false,
+      knockback: 0,
+      hitstopMs: 85,
+      sourcePos: { x: sourcePos.x, y: sourcePos.y, z: sourcePos.z },
+      targetPos: { x: this.position.x, y: this.position.y, z: this.position.z },
+      weaponId: undefined,
+      isHeavy: true,
+    });
+    this.events.emit('PLAYER_DIED', {
+      position: { x: this.position.x, y: this.position.y, z: this.position.z },
+    });
+  }
+
+  /**
    * Advance player simulation + animation for one frame. `dt` is clamped to
    * `<= 0.05`; all movement resolves through `resolveMove` when supplied.
    */

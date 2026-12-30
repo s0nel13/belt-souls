@@ -454,6 +454,32 @@ export class Boss {
     );
   }
 
+  /**
+   * Drive the boss cleanly through the summoner-trap execution cutscene without
+   * running combat AI. Keeps the leather belt resting slackly in hand.
+   */
+  stepExecutionCutscenePose(
+    dt: number,
+    worldPos: Vec3,
+    worldYaw: number,
+    phase: 'PAUSE_MATERIALIZE' | 'BOSS_DASH' | 'BOSS_GRAB_HOLD' | 'BOSS_CLEAVE',
+    progress: number,
+    elapsedSec: number,
+  ): void {
+    const step = clampDelta(dt);
+    this.ai.position.x = worldPos.x;
+    this.ai.position.y = worldPos.y;
+    this.ai.position.z = worldPos.z;
+    this.ai.yaw = normalizeAngle(worldYaw);
+    this.lastActiveHit = null;
+    this.syncRigTransform();
+    this.rig.updateExecutionPose(phase, progress, step);
+    this.rig.group.updateMatrixWorld(true);
+    this.rig.getRightHandWorldPos(this.scratchHand);
+    this.belt.update(step, this.scratchHand, this.ai.yaw, 'IDLE', 0, this.ai.phase, elapsedSec, 0);
+    this.updateTelegraph(null, elapsedSec);
+  }
+
   // ---------------------------------------------------------------------------
   // Presentation helpers
   // ---------------------------------------------------------------------------

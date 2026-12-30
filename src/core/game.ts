@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import {
   BOSS_CONSTANTS,
   LEVEL_CONSTANTS,
@@ -51,10 +52,14 @@ import type { MoveResolveFn } from '../entities/player';
 import { Enemy } from '../entities/enemy';
 import { Boss } from '../entities/boss';
 import { SummonerNpc } from '../entities/summonerNpc';
+import { PhantomClone } from '../entities/phantomClone';
 import {
+  EXECUTION_TIMINGS,
   createSummonerTrapState,
   resetSummonerTrap,
+  stepExecutionCutscene,
   tickSummonerRitual,
+  tryStartExecutionOnArenaEntry,
   trySummonPhantom,
   type SummonerTrapState,
 } from '../combat/summoner';
@@ -259,7 +264,13 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
   readonly boss: Boss;
   readonly attackQueue: LocalAttackQueue;
   private readonly summonerNpc: SummonerNpc;
+  private readonly phantomClone: PhantomClone;
   private readonly summonerState: SummonerTrapState = createSummonerTrapState();
+  private executionBossStart: Vec3 = { x: 0, y: 0, z: -108 };
+  private executionBossEnd: Vec3 = { x: 0, y: 0, z: -96 };
+  private executionActive = false;
+  private readonly executionCamTarget = new THREE.Vector3();
+  private readonly executionLookTarget = new THREE.Vector3();
 
   private readonly loadedAssets: LoadedAssets | null;
   private readonly input: InputManager;
@@ -459,6 +470,9 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
       this.loadedAssets?.textures.summonerFace ?? null,
     );
     this.renderer.scene.add(this.summonerNpc.group);
+    this.phantomClone = new PhantomClone(this.pools);
+    this.phantomClone.attachGltfModel(this.loadedAssets?.models.paladinKnight ?? null);
+    this.renderer.scene.add(this.phantomClone.group);
 
     if (this.loadedAssets) {
       const assets = this.loadedAssets;
@@ -582,6 +596,7 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
     this.boss.dispose();
     this.level.dispose();
     this.summonerNpc.dispose();
+    this.phantomClone.dispose();
     this.pools.dispose();
     this.debugOverlay.dispose();
     this.hud.dispose();
@@ -603,8 +618,10 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
   }
 
   private resetWorld(reason: WorldResetReason): void {
+    this.executionActive = false;
     resetSummonerTrap(this.summonerState);
     this.summonerNpc.reset();
+    this.phantomClone.hide();
     performWorldReset(this, reason);
   }
 
@@ -1128,19 +1145,33 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
       }
     }
 
+    if (this.executionActive) {
+      this.updateExecutionCutscene(dt);
+      this.pools.update(dt);
+      this.phantomClone.update(dt);
+      this.level.update(dt, this.player.position, this.elapsedSec);
+      this.renderer.updateLights(
+        this.player.position,
+        this.level.getFlameSources(),
+        this.elapsedSec,
+      );
+      return;
+    }
+
     if (this.fogTransition !== null) {
       this.updateFogTransition(dt);
     } else if (simDt > 0) {
       if (this.input.consumeInteract()) {
         this.handleInteraction();
       }
-      if (this.fogTransition === null) {
+      if (this.fogTransition === null && !this.executionActive) {
         this.simulateEntities(simDt, candidates);
       }
     }
 
     this.pools.update(dt);
     this.summonerNpc.update(dt, this.player.position);
+    this.phantomClone.update(dt);
     tickSummonerRitual(this.summonerState, dt);
     this.level.update(dt, this.player.position, this.elapsedSec);
     this.renderer.updateLights(this.player.position, this.level.getFlameSources(), this.elapsedSec);
@@ -1482,8 +1513,158 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
         this.isFogLockBypassed(),
       );
       enterFogGate(this);
-      // Boss waits briefly after the player steps out of the fog before attacking.
-      this.boss.startIntroWait(2.4);
+      if (tryStartExecutionOnArenaEntry(this.summonerState)) {
+        this.startExecutionCutscene();
+      } else {
+        // Boss waits briefly after the player steps out of the fog before attacking.
+        this.boss.startIntroWait(2.4);
+      }
+    }
+  }
+
+  private startExecutionCutscene(): void {
+    this.executionActive = true;
+    this.input.reset();
+    this.camera.clearLockOn();
+
+    // Save boss start & calculate stop spot 1.55 m directly in front of the player.
+    this.executionBossStart = {
+      x: this.boss.position.x,
+      y: this.boss.position.y,
+      z: this.boss.position.z,
+    };
+    const toPlayerX = this.player.position.x - this.boss.position.x;
+    const toPlayerZ = this.player.position.z - this.boss.position.z;
+    const dist = Math.hypot(toPlayerX, toPlayerZ);
+    const dirX = dist > 1e-4 ? toPlayerX / dist : 0;
+    const dirZ = dist > 1e-4 ? toPlayerZ / dist : 1;
+    this.executionBossEnd = {
+      x: this.player.position.x - dirX * 1.55,
+      y: this.player.position.y,
+      z: this.player.position.z - dirZ * 1.55,
+    };
+
+    // Materialize the ghostly copy of the player ~1.65 m to the side facing the boss.
+    const sideX = -dirZ;
+    const sideZ = dirX;
+    const phantomPos: Vec3 = {
+      x: this.player.position.x + sideX * EXECUTION_TIMINGS.PHANTOM_OFFSET_DIST,
+      y: this.player.position.y,
+      z: this.player.position.z + sideZ * EXECUTION_TIMINGS.PHANTOM_OFFSET_DIST,
+    };
+    this.phantomClone.spawnNear(phantomPos, this.boss.position);
+    this.events.emit('PHANTOM_APPEAR', { position: phantomPos });
+  }
+
+  private updateExecutionCutscene(dt: number): void {
+    const step = stepExecutionCutscene(this.summonerState, dt);
+    const p = step.phaseProgress;
+
+    const toPlayerX = this.player.position.x - this.executionBossStart.x;
+    const toPlayerZ = this.player.position.z - this.executionBossStart.z;
+    const bossToPlayerYaw = Math.atan2(toPlayerX, toPlayerZ);
+    const playerToBossYaw = Math.atan2(-toPlayerX, -toPlayerZ);
+
+    if (step.grabTriggered) {
+      this.phantomClone.beginDissolve();
+      this.camera.addTrauma(0.55);
+      this.events.emit('EXECUTION_DASH_GRAB', {
+        position: {
+          x: this.player.position.x,
+          y: this.player.position.y + 1.2,
+          z: this.player.position.z,
+        },
+      });
+    }
+
+    if (step.cleaveTriggered) {
+      this.events.emit('EXECUTION_CLEAVE', {
+        position: {
+          x: this.player.position.x,
+          y: this.player.position.y + 1.1,
+          z: this.player.position.z,
+        },
+      });
+    }
+
+    if (step.killPlayerTriggered) {
+      this.camera.addTrauma(0.95);
+      this.scratchPosA.x = this.player.position.x;
+      this.scratchPosA.y = this.player.position.y + 1.1;
+      this.scratchPosA.z = this.player.position.z;
+      this.pools.spawnSparks(this.scratchPosA, 32, 0xff5a22);
+      this.pools.spawnDust(this.scratchPosA, 18, 2.2);
+      this.player.forceExecutionKill(this.boss.position);
+    }
+
+    // Drive boss position & pose through the 4 cinematic beats.
+    const pos: Vec3 = {
+      x: this.executionBossStart.x,
+      y: this.executionBossStart.y,
+      z: this.executionBossStart.z,
+    };
+    let liftY = 0;
+    if (step.phase === 'BOSS_DASH') {
+      const e = p * p * (3 - 2 * p);
+      pos.x = lerp(this.executionBossStart.x, this.executionBossEnd.x, e);
+      pos.z = lerp(this.executionBossStart.z, this.executionBossEnd.z, e);
+      this.scratchPosA.x = pos.x;
+      this.scratchPosA.y = 0.1;
+      this.scratchPosA.z = pos.z;
+      this.pools.spawnDust(this.scratchPosA, 2, 1.1);
+    } else if (step.phase === 'BOSS_GRAB_HOLD' || step.phase === 'BOSS_CLEAVE') {
+      pos.x = this.executionBossEnd.x;
+      pos.z = this.executionBossEnd.z;
+      if (step.phase === 'BOSS_GRAB_HOLD') {
+        const liftEase = clamp(p / 0.35, 0, 1);
+        liftY = liftEase * liftEase * (3 - 2 * liftEase) * 0.56;
+      } else {
+        liftY = p < 0.42 ? 0.56 : lerp(0.56, 0, clamp((p - 0.42) / 0.58, 0, 1));
+      }
+    }
+
+    if (
+      step.phase === 'PAUSE_MATERIALIZE' ||
+      step.phase === 'BOSS_DASH' ||
+      step.phase === 'BOSS_GRAB_HOLD' ||
+      step.phase === 'BOSS_CLEAVE'
+    ) {
+      this.boss.stepExecutionCutscenePose(
+        dt,
+        pos,
+        bossToPlayerYaw,
+        step.phase,
+        p,
+        this.elapsedSec,
+      );
+      if (!this.summonerState.killApplied) {
+        this.player.stepExecutionVictim(dt, liftY, playerToBossYaw);
+      }
+    }
+
+    // Dramatic low 3/4 side camera framing player, phantom, and incoming boss.
+    const dist = Math.hypot(toPlayerX, toPlayerZ);
+    const dirX = dist > 1e-4 ? toPlayerX / dist : 0;
+    const dirZ = dist > 1e-4 ? toPlayerZ / dist : 1;
+    const rightX = dirZ;
+    const rightZ = -dirX;
+    this.executionCamTarget.set(
+      this.player.position.x + rightX * 5.2 + dirX * 2.4,
+      1.95,
+      this.player.position.z + rightZ * 5.2 + dirZ * 2.4,
+    );
+    this.executionLookTarget.set(
+      lerp(this.player.position.x, this.boss.position.x, 0.3),
+      1.45,
+      lerp(this.player.position.z, this.boss.position.z, 0.3),
+    );
+    const camFactor = dt > 0 ? 1 - Math.exp(-3.8 * dt) : 1;
+    this.camera.camera.position.lerp(this.executionCamTarget, camFactor);
+    this.camera.camera.lookAt(this.executionLookTarget);
+
+    if (step.finished) {
+      this.executionActive = false;
+      this.phantomClone.beginDissolve();
     }
   }
 
