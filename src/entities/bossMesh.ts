@@ -243,6 +243,31 @@ export class BossMeshRig {
     this.gltfLeftArm = rig.findBone(['LeftArm', 'upperarm.L', 'mixamorig:LeftArm']);
     this.gltfLeftForeArm = rig.findBone(['LeftForeArm', 'forearm.L', 'mixamorig:LeftForeArm']);
 
+    // Collect ONLY boss_overseer.glb's own cloned materials BEFORE attaching leftCleaverGroup,
+    // otherwise shared MaterialLibrary materials (darkSteel, wornSteel, agedLeather) get
+    // pulled into gltfMaterials and turn bright neon red across the entire arena/player!
+    const seenMaterials = new Set<THREE.MeshStandardMaterial>();
+    rig.model.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      this.gltfFlashTargets.push({ mesh: object, original: object.material });
+      if (this.flashActive) object.material = this.flashMaterial;
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (let i = 0; i < materials.length; i++) {
+        const material = materials[i];
+        if (!(material instanceof THREE.MeshStandardMaterial)) continue;
+        if (seenMaterials.has(material)) continue;
+        seenMaterials.add(material);
+        this.gltfMaterials.push({
+          material,
+          baseColor: material.color.clone(),
+          baseEmissive: material.emissive.clone(),
+          baseEmissiveIntensity: Number.isFinite(material.emissiveIntensity)
+            ? material.emissiveIntensity
+            : 1,
+        });
+      }
+    });
+
     // Mount the 2.1m dark-steel executioner cleaver to a counter-scaled socket on LeftHand.
     const leftHand = rig.findBone(['LeftHand', 'hand.L', 'DEF-hand.L', 'handslot.l']);
     const swordSocket = new THREE.Group();
@@ -268,28 +293,6 @@ export class BossMeshRig {
       swordSocket.scale.set(sx, sy, sz);
     }
     this.gltfLeftSwordSocket = swordSocket;
-
-    const seenMaterials = new Set<THREE.MeshStandardMaterial>();
-    rig.model.traverse((object) => {
-      if (!(object instanceof THREE.Mesh)) return;
-      this.gltfFlashTargets.push({ mesh: object, original: object.material });
-      if (this.flashActive) object.material = this.flashMaterial;
-      const materials = Array.isArray(object.material) ? object.material : [object.material];
-      for (let i = 0; i < materials.length; i++) {
-        const material = materials[i];
-        if (!(material instanceof THREE.MeshStandardMaterial)) continue;
-        if (seenMaterials.has(material)) continue;
-        seenMaterials.add(material);
-        this.gltfMaterials.push({
-          material,
-          baseColor: material.color.clone(),
-          baseEmissive: material.emissive.clone(),
-          baseEmissiveIntensity: Number.isFinite(material.emissiveIntensity)
-            ? material.emissiveIntensity
-            : 1,
-        });
-      }
-    });
 
     this.gltfAction = null;
     this.gltfActionKey = '';
