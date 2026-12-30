@@ -201,15 +201,16 @@ export class SummonerNpc {
     faceMesh.scale.set(0.9, 1.08, 0.96);
     faceMesh.castShadow = false;
 
-    // Smooth rear-of-head hair dome strictly behind the ears/face (never covers eyes or bangs!).
+    // Smooth rear-of-head hair dome hugging right behind the ears (±62°) so no bare
+    // vertical skin seam separates the Nano Banana face bangs from the back hair.
     const backHairGeo = new THREE.SphereGeometry(
-      0.132,
-      24,
-      18,
-      Math.PI * 0.5 + 1.42,
-      Math.PI * 2 - 2.84,
+      0.13,
+      28,
+      20,
+      Math.PI * 0.5 + 1.08,
+      Math.PI * 2 - 2.16,
       0,
-      2.52,
+      2.46,
     );
     const backHair = this.addMesh(
       this.headGroup,
@@ -217,23 +218,23 @@ export class SummonerNpc {
       hairMat,
       'summonerHairBackDome',
       0,
-      0.126,
-      -0.008,
+      0.123,
+      -0.004,
     );
-    backHair.scale.set(0.91, 1.09, 0.98);
+    backHair.scale.set(0.905, 1.085, 0.975);
 
-    // Subtle rear-crown hair cap sealing the top pole behind the photo bangs.
-    const crownCapGeo = new THREE.SphereGeometry(0.132, 20, 12, 0, Math.PI * 2, 0, 0.62);
+    // Subtle top-back crown cap sealing the very top pole without stepping over the bangs.
+    const crownCapGeo = new THREE.SphereGeometry(0.129, 24, 14, 0, Math.PI * 2, 0, 0.56);
     const crownCap = this.addMesh(
       this.headGroup,
       crownCapGeo,
       hairMat,
       'summonerHairCrownCap',
       0,
-      0.13,
-      -0.014,
+      0.124,
+      -0.012,
     );
-    crownCap.scale.set(0.92, 1.05, 0.96);
+    crownCap.scale.set(0.905, 1.08, 0.965);
   }
 
   private buildProceduralBody(materials: MaterialLibrary, skinMat: THREE.Material): void {
@@ -288,9 +289,11 @@ export class SummonerNpc {
     this.gltfRig = rig;
     this.proceduralRoot.visible = false;
 
-    // Hide the knight's separate helmet mesh so natural human head proportions never clip.
+    // NOTE: In paladin_knight.glb the two mesh names are swapped from Mixamo export!
+    // `Paladin_J_Nordstrom` (932 verts, y=1.47..1.73m) is the HELMET only;
+    // `Paladin_J_Nordstrom_Helmet` (8,593 verts, y=0..1.72m) is the FULL KNIGHT BODY.
     rig.model.traverse((obj) => {
-      if (obj.name.toLowerCase().includes('helmet')) {
+      if (obj.name === 'Paladin_J_Nordstrom') {
         obj.visible = false;
       }
     });
