@@ -91,12 +91,10 @@ const NEUTRAL_CHASE_SPEED = 3.2;
 const NEUTRAL_STRAFE_SPEED = 2.2;
 const NEUTRAL_CHASE_MIN_DIST = 3.2;
 
-// Attack selection weights (BELT_AOE_SLAM is heavily prioritized at mid-range).
+// Attack selection weights (BELT_AOE_SLAM is signature mid-range; melee uses LeftHand cleaver).
 const BELT_SELECTION_WEIGHT = 5;
 const SWIPE_SELECTION_WEIGHT = 2;
 const DOUBLE_SELECTION_WEIGHT = 2;
-const MAGIC_SPEARS_P2_WEIGHT = 2.6;
-const MAGIC_PILLARS_P2_WEIGHT = 2.6;
 const BELT_FORCE_DIST = 8.5;
 const BELT_FORCE_ACTIONS = 2;
 
@@ -269,6 +267,11 @@ export class BossAI {
   private doubleHit2Created = false;
   private magicActionIndex = 0;
   private magicEventTimer = 0;
+  private overlaySpearsRemaining = 0;
+  private overlaySpearsTimer = 0;
+  private overlaySpearIndex = 0;
+  private overlayPillarsRemaining = 0;
+  private overlayPillarsTimer = 0;
   private backstepDirX = 0;
   private backstepDirZ = -1;
   private backstepTraveled = 0;
@@ -355,6 +358,11 @@ export class BossAI {
     this.doubleHit2Created = false;
     this.magicActionIndex = 0;
     this.magicEventTimer = 0;
+    this.overlaySpearsRemaining = 0;
+    this.overlaySpearsTimer = 0;
+    this.overlaySpearIndex = 0;
+    this.overlayPillarsRemaining = 0;
+    this.overlayPillarsTimer = 0;
     this.backstepDirX = 0;
     this.backstepDirZ = -1;
     this.backstepTraveled = 0;
@@ -407,7 +415,7 @@ export class BossAI {
   // HEAL_PUNISH
   // ---------------------------------------------------------------------------
 
-  onPlayerHealStart(playerPos: Vec3, elapsedSec: number): HealPunishLogEntry | null {
+  onPlayerHealStart(_playerPos: Vec3, elapsedSec: number): HealPunishLogEntry | null {
     const neutral =
       this.state === 'IDLE' || this.state === 'CHASE' || this.state === 'STRAFE';
     if (!neutral) return null;
@@ -428,10 +436,12 @@ export class BossAI {
     if (triggered) {
       this.healPunishFlash = 1;
       this.pendingHealPunish = entry;
-      const px = sanitizeCoord(playerPos.x, this.position.x);
-      const pz = sanitizeCoord(playerPos.z, this.position.z);
-      const dist = Math.hypot(px - this.position.x, pz - this.position.z);
-      this.startSimpleAttack('PUNISH_WHIP_LUNGE', Number.isFinite(dist) ? dist : 0);
+      // No awkward sprint lunge: punish Estus directly with a sharp belt slam
+      // (and an instant Phase 2 spear volley overlay!).
+      this.startBeltSlam();
+      if (this.phase === 2) {
+        this.queueOverlaySpears(0.05);
+      }
     }
 
     return entry;
@@ -500,6 +510,8 @@ export class BossAI {
     this.gapLeapSpeed = 0;
     this.doubleHit1Created = false;
     this.doubleHit2Created = false;
+    this.overlaySpearsRemaining = 0;
+    this.overlayPillarsRemaining = 0;
     this.pendingStagger = false;
     this.pendingHealPunish = null;
   }
@@ -521,6 +533,8 @@ export class BossAI {
     this.gapLeapSpeed = 0;
     this.doubleHit1Created = false;
     this.doubleHit2Created = false;
+    this.overlaySpearsRemaining = 0;
+    this.overlayPillarsRemaining = 0;
     this.pendingStagger = true;
     this.pendingHealPunish = null;
   }
@@ -602,6 +616,9 @@ export class BossAI {
       this.updateAttack(dt, playerPos);
     }
 
+    // Advance concurrent Phase 2 magic overlays (spears / pillars woven into attacks).
+    this.updateOverlayMagic(dt);
+
     return this.makeResult(enteredPhase2, staggeredThisStep, healPunishTriggered);
   }
 
@@ -614,7 +631,8 @@ export class BossAI {
     const dist = Number.isFinite(rawDist) ? rawDist : 0;
 
     if (dist > GAP_CLOSER_RANGE) {
-      this.startSimpleAttack('GAP_CLOSER', dist);
+      // No awkward sprint lunge: punish long distance with the full-arena belt slam.
+      this.startBeltSlam();
       return;
     }
 
@@ -652,7 +670,7 @@ export class BossAI {
 
   private selectAndStartAttack(dist: number): void {
     if (dist > GAP_CLOSER_RANGE) {
-      this.startSimpleAttack('GAP_CLOSER', dist);
+      this.startBeltSlam();
       return;
     }
 
@@ -663,23 +681,7 @@ export class BossAI {
 
     const canSwipe = dist <= SWIPE_RANGE;
     const canDouble = dist <= DOUBLE_RANGE;
-    const isP2 = this.phase === 2;
     if (!canSwipe && !canDouble) {
-      if (isP2) {
-        const totalMid =
-          BELT_SELECTION_WEIGHT + MAGIC_SPEARS_P2_WEIGHT + MAGIC_PILLARS_P2_WEIGHT;
-        const rollMid = sanitizeUnit(this.rng()) * totalMid;
-        if (rollMid < BELT_SELECTION_WEIGHT) {
-          this.startBeltSlam();
-          return;
-        }
-        if (rollMid < BELT_SELECTION_WEIGHT + MAGIC_SPEARS_P2_WEIGHT) {
-          this.startMagicAttack('MAGIC_SPEARS');
-          return;
-        }
-        this.startMagicAttack('MAGIC_PILLARS');
-        return;
-      }
       this.startBeltSlam();
       return;
     }
@@ -687,8 +689,7 @@ export class BossAI {
     const total =
       BELT_SELECTION_WEIGHT +
       (canSwipe ? SWIPE_SELECTION_WEIGHT : 0) +
-      (canDouble ? DOUBLE_SELECTION_WEIGHT : 0) +
-      (isP2 ? MAGIC_SPEARS_P2_WEIGHT + MAGIC_PILLARS_P2_WEIGHT : 0);
+      (canDouble ? DOUBLE_SELECTION_WEIGHT : 0);
     const rawRoll = this.rng();
     const roll = sanitizeUnit(rawRoll) * total;
 
@@ -701,18 +702,8 @@ export class BossAI {
       this.startSimpleAttack('CLOSE_SWIPE', dist);
       return;
     }
-    const doubleEnd = swipeEnd + (canDouble ? DOUBLE_SELECTION_WEIGHT : 0);
-    if (canDouble && roll < doubleEnd) {
+    if (canDouble) {
       this.startSimpleAttack('DOUBLE_SLASH', dist);
-      return;
-    }
-    if (isP2) {
-      const spearsEnd = doubleEnd + MAGIC_SPEARS_P2_WEIGHT;
-      if (roll < spearsEnd) {
-        this.startMagicAttack('MAGIC_SPEARS');
-        return;
-      }
-      this.startMagicAttack('MAGIC_PILLARS');
       return;
     }
     this.startBeltSlam();
@@ -801,22 +792,43 @@ export class BossAI {
       this.backstepDirZ = -Math.cos(this.yaw);
     }
     this.stepBackstepTriggered = true;
+    // In Phase 2, fire a chasing spear volley while leaping back.
+    if (this.phase === 2) {
+      this.queueOverlaySpears(0.08);
+    }
   }
 
-  private startMagicAttack(attack: 'MAGIC_SPEARS' | 'MAGIC_PILLARS'): void {
-    this.state = 'ATTACK';
-    this.activeAttack = attack;
-    this.actionsSinceBeltSlam = Math.min(99, this.actionsSinceBeltSlam + 1);
-    this.neutralTimer = 0;
-    this.phaseElapsed = 0;
-    this.attackElapsed = 0;
-    this.simplePhase = 'WINDUP';
-    this.beltPhase = 'NONE';
-    this.hasActiveHit = false;
-    this.activeHitSnapshot = null;
-    this.magicActionIndex = 0;
-    this.magicEventTimer = 0;
-    this.stepMagicCastTriggered = attack === 'MAGIC_SPEARS' ? 'spears' : 'pillars';
+  private queueOverlaySpears(initialDelaySec: number): void {
+    this.overlaySpearsRemaining = SPEARS_COUNT;
+    this.overlaySpearIndex = 0;
+    this.overlaySpearsTimer = Math.max(0, initialDelaySec);
+    this.stepMagicCastTriggered = 'spears';
+  }
+
+  private queueOverlayPillars(initialDelaySec: number): void {
+    this.overlayPillarsRemaining = PILLARS_COUNT;
+    this.overlayPillarsTimer = Math.max(0, initialDelaySec);
+    this.stepMagicCastTriggered = 'pillars';
+  }
+
+  private updateOverlayMagic(dt: number): void {
+    if (this.overlaySpearsRemaining > 0) {
+      this.overlaySpearsTimer -= dt;
+      if (this.overlaySpearsTimer <= EPS) {
+        this.stepMagicSpearFireIndex = this.overlaySpearIndex;
+        this.overlaySpearIndex += 1;
+        this.overlaySpearsRemaining -= 1;
+        this.overlaySpearsTimer = SPEARS_FIRE_INTERVAL_SEC;
+      }
+    }
+    if (this.overlayPillarsRemaining > 0) {
+      this.overlayPillarsTimer -= dt;
+      if (this.overlayPillarsTimer <= EPS) {
+        this.stepMagicPillarSpawnTriggered = true;
+        this.overlayPillarsRemaining -= 1;
+        this.overlayPillarsTimer = PILLARS_SPAWN_INTERVAL_SEC;
+      }
+    }
   }
 
   private startPhase2Transition(): void {
@@ -851,6 +863,10 @@ export class BossAI {
       this.currentHoldSec = chosen;
       this.holdElapsedSec = 0;
       this.stepBeltHoldStartedSec = chosen;
+      // In Phase 2, weave spears straight into the charged belt hold!
+      if (this.phase === 2) {
+        this.queueOverlaySpears(0.18);
+      }
     } else if (next === 'SNAP_TELL') {
       // Facing is hard-locked immediately; no yaw mutation until STRIKE ends.
       this.stepBeltSnapTellTriggered = true;
@@ -867,6 +883,10 @@ export class BossAI {
           : BOSS_CONSTANTS.BELT_SLAM.P1_ARC_DEG,
       );
       this.stepBeltStrikeTriggered = { isReverse: false };
+      // In Phase 2, erupt ground pillars beneath the player on belt impact!
+      if (this.phase === 2) {
+        this.queueOverlayPillars(0.05);
+      }
     } else if (next === 'REVERSE_STRIKE') {
       this.spawnActiveHit(
         'BELT_AOE_SLAM',
@@ -878,6 +898,9 @@ export class BossAI {
         BOSS_CONSTANTS.BELT_SLAM.P2_ARC_DEG,
       );
       this.stepBeltStrikeTriggered = { isReverse: true };
+      if (this.phase === 2) {
+        this.queueOverlayPillars(0.05);
+      }
     } else if (next === 'RECOVERY' || next === 'REVERSE_WINDUP') {
       this.activeHitSnapshot = null;
       this.hasActiveHit = false;

@@ -499,7 +499,7 @@ describe('Phase 2 transition and reverse whip', () => {
 });
 
 describe('HEAL_PUNISH', () => {
-  it('triggers PUNISH_WHIP_LUNGE from IDLE with 0.55s windup and 35 damage on rng 0.34', () => {
+  it('punishes Estus from IDLE by launching BELT_AOE_SLAM immediately without sprint lunge', () => {
     const rng = createRng([0.34], 0);
     const ai = new BossAI({ x: 0, y: 0, z: 0 }, rng.fn);
     ai.activate();
@@ -515,62 +515,13 @@ describe('HEAL_PUNISH', () => {
     });
     expect(ai.getTelemetry().lastHealPunish).toEqual(log);
     expect(ai.state).toBe('ATTACK');
-    expect(ai.activeAttack).toBe('PUNISH_WHIP_LUNGE');
+    expect(ai.activeAttack).toBe('BELT_AOE_SLAM');
     expect(ai.getHealPunishFlash()).toBe(1);
     expect(rng.calls).toBe(1);
 
-    let time = 0;
-    let activeStep: BossAIStepResult | null = null;
-    let hitTime = 0;
-    for (let i = 0; i < 100; i++) {
-      const r = ai.step(DT, player, true);
-      time += DT;
-      if (i === 0) {
-        expect(r.healPunishTriggered).toEqual(log);
-        expect(r.beltMode).toBe('LUNGE');
-        expect(r.telegraphMode).toBe('NONE');
-        expect(ai.getHealPunishFlash()).toBeLessThan(1);
-      } else {
-        expect(r.healPunishTriggered).toBeNull();
-      }
-      if (r.activeHit) {
-        activeStep = r;
-        hitTime = time;
-        break;
-      }
-    }
-
-    expect(activeStep).not.toBeNull();
-    expect(hitTime).toBeCloseTo(0.55, 5);
-    const hit = activeStep?.activeHit ?? null;
-    expect(hit).not.toBeNull();
-    expect(hit?.attack).toBe('PUNISH_WHIP_LUNGE');
-    expect(hit?.damage).toBe(35);
-    expect(hit?.reach).toBeCloseTo(4.8, 6);
-    expect(hit?.arcDeg).toBe(120);
-    // Lunge closes up to 9.0 m from z=0 toward player at z=12.
-    expect(ai.position.z).toBeCloseTo(9, 4);
-    expect(hit?.origin.z).toBeCloseTo(ai.position.z, 6);
-    expect(activeStep?.beltMode).toBe('LUNGE');
-
-    let recoveryTime = 0;
-    let neutralTime = 0;
-    let sawRecovery = false;
-    for (let i = 0; i < 100; i++) {
-      const r = ai.step(DT, player, true);
-      time += DT;
-      if (!sawRecovery && r.beltMode === 'RECOVERY') {
-        sawRecovery = true;
-        recoveryTime = time;
-      }
-      if (sawRecovery && r.beltMode === 'IDLE') {
-        neutralTime = time;
-        break;
-      }
-    }
-    expect(sawRecovery).toBe(true);
-    expect(neutralTime - recoveryTime).toBeCloseTo(0.85, 5);
-    expect(ai.state).not.toBe('ATTACK');
+    const r = ai.step(DT, player, true);
+    expect(r.healPunishTriggered).toEqual(log);
+    expect(r.beltMode).toBe('WINDUP');
   });
 
   it('records a skipped roll on rng 0.78 without starting an attack', () => {
@@ -614,7 +565,7 @@ describe('HEAL_PUNISH', () => {
       const log = ai.onPlayerHealStart(FRONT_PLAYER, 1);
       expect(log?.triggered).toBe(true);
       expect(ai.state).toBe('ATTACK');
-      expect(ai.activeAttack).toBe('PUNISH_WHIP_LUNGE');
+      expect(ai.activeAttack).toBe('BELT_AOE_SLAM');
       expect(rng.calls).toBe(1);
     }
     {
@@ -634,7 +585,7 @@ describe('HEAL_PUNISH', () => {
       const log = ai.onPlayerHealStart(FRONT_PLAYER, 1);
       expect(log?.triggered).toBe(true);
       expect(ai.state).toBe('ATTACK');
-      expect(ai.activeAttack).toBe('PUNISH_WHIP_LUNGE');
+      expect(ai.activeAttack).toBe('BELT_AOE_SLAM');
       expect(rng.calls).toBe(1);
     }
   });
@@ -783,54 +734,17 @@ describe('Moveset, cadence, gap closer, poise and death', () => {
     }
   });
 
-  it('selects GAP_CLOSER beyond 10 m (not at exactly 10 m) and closes the distance', () => {
+  it('launches BELT_AOE_SLAM immediately beyond 10 m instead of awkward sprint lunge', () => {
     const rng = createRng([], 0.5);
     const ai = new BossAI({ x: 0, y: 0, z: 0 }, rng.fn);
     ai.activate();
     const player: Vec3 = { x: 0, y: 0, z: 12 };
 
     const first = ai.step(DT, player, true);
-    expect(first.beltMode).toBe('LUNGE');
+    expect(first.beltMode).toBe('WINDUP');
     expect(ai.state).toBe('ATTACK');
-    expect(ai.activeAttack).toBe('GAP_CLOSER');
+    expect(ai.activeAttack).toBe('BELT_AOE_SLAM');
     expect(rng.calls).toBe(0);
-
-    let time = DT;
-    let activeStep: BossAIStepResult | null = null;
-    let hitTime = 0;
-    for (let i = 0; i < 100; i++) {
-      const r = ai.step(DT, player, true);
-      time += DT;
-      if (r.activeHit) {
-        activeStep = r;
-        hitTime = time;
-        break;
-      }
-    }
-    expect(activeStep).not.toBeNull();
-    expect(hitTime - DT).toBeCloseTo(0.45, 5);
-    const hit = activeStep?.activeHit ?? null;
-    expect(hit).not.toBeNull();
-    expect(hit?.attack).toBe('GAP_CLOSER');
-    expect(hit?.damage).toBe(30);
-    expect(ai.position.z).toBeCloseTo(10.2, 4);
-    expect(hit?.origin.z).toBeCloseTo(ai.position.z, 6);
-
-    // Exactly 10 m is not "> 10 m": no GAP_CLOSER and no RNG selection needed
-    // because only BELT_AOE_SLAM is in range.
-    const rngEdge = createRng([], 0.5);
-    const aiEdge = new BossAI({ x: 0, y: 0, z: 0 }, rngEdge.fn);
-    aiEdge.activate();
-    const edgePlayer: Vec3 = { x: 0, y: 0, z: 10 };
-    let sawGap = false;
-    for (let i = 0; i < 20; i++) {
-      const r = aiEdge.step(DT, edgePlayer, true);
-      if (aiEdge.activeAttack === 'GAP_CLOSER') sawGap = true;
-      if (r.beltMode === 'WINDUP') break;
-    }
-    expect(sawGap).toBe(false);
-    expect(aiEdge.activeAttack).toBe('BELT_AOE_SLAM');
-    expect(rngEdge.calls).toBe(0);
   });
 
   it('breaks poise into a 1.8s STAGGERED state that cancels an active belt slam', () => {
@@ -973,45 +887,46 @@ describe('Boss moveset v2: fist backstep, Phase 2 magic, and transition blast', 
     expect(after.phase2BlastTriggered).toBe(false);
   });
 
-  it('casts MAGIC_SPEARS in Phase 2 and fires 3 spears in sequence', () => {
-    // At 6 m (mid-range): weights = belt 5, spears 2.6, pillars 2.6 (total 10.2) -> 0.65 picks spears.
-    const rng = createRng([0.65], 0);
+  it('weaves 3 crimson spears into Phase 2 BELT_AOE_SLAM RANDOM_HOLD and 3 pillars into STRIKE', () => {
+    // At 6 m (mid-range), selectAndStartAttack picks BELT_AOE_SLAM without rolling rng:
+    // rng[0] = 0.35 -> hold preset 1 (1.25s), rng[1] = 0.9 -> skip reverse.
+    const rng = createRng([0.35, 0.9], 0.9);
     const ai = new BossAI({ x: 0, y: 0, z: 0 }, rng.fn);
     ai.activate();
     ai.applyDamage(325, 0);
     const player: Vec3 = { x: 0, y: 0, z: 6 };
 
-    const cast = runUntil(ai, player, 0, (r) => r.magicCastTriggered === 'spears', 200);
-    expect(ai.activeAttack).toBe('MAGIC_SPEARS');
-    expect(cast.result.beltMode).toBe('IDLE');
+    const hold = runUntil(ai, player, 0, (r) => r.beltMode === 'RANDOM_HOLD', 200);
+    expect(hold.result.magicCastTriggered).toBe('spears');
 
     const fired: number[] = [];
+    let pillarsSpawned = 0;
     for (let i = 0; i < 120; i++) {
       const r = ai.step(DT, player, true);
       if (r.magicSpearFireIndex !== null) fired.push(r.magicSpearFireIndex);
-      if (ai.state !== 'ATTACK') break;
+      if (r.magicPillarSpawnTriggered) pillarsSpawned += 1;
+      if (ai.state !== 'ATTACK' && pillarsSpawned >= 3) break;
     }
     expect(fired).toEqual([0, 1, 2]);
+    expect(pillarsSpawned).toBe(3);
   });
 
-  it('casts MAGIC_PILLARS in Phase 2 and spawns 3 staggered ground pillars', () => {
-    // At 6 m (mid-range): roll 0.9 picks MAGIC_PILLARS.
-    const rng = createRng([0.9], 0);
+  it('fires 3 chasing spears during Phase 2 BACKSTEP_RETREAT', () => {
+    const rng = createRng([0.6, 0.2], 0.9); // CLOSE_SWIPE -> backstep
     const ai = new BossAI({ x: 0, y: 0, z: 0 }, rng.fn);
     ai.activate();
     ai.applyDamage(325, 0);
-    const player: Vec3 = { x: 0, y: 0, z: 6 };
+    const player: Vec3 = { x: 0, y: 0, z: 2 };
 
-    const cast = runUntil(ai, player, 0, (r) => r.magicCastTriggered === 'pillars', 200);
-    expect(ai.activeAttack).toBe('MAGIC_PILLARS');
-    expect(cast.result.beltMode).toBe('IDLE');
+    const backstep = runUntil(ai, player, 0, (r) => r.backstepTriggered, 300);
+    expect(backstep.result.magicCastTriggered).toBe('spears');
 
-    let spawned = 0;
-    for (let i = 0; i < 120; i++) {
+    const fired: number[] = [];
+    for (let i = 0; i < 60; i++) {
       const r = ai.step(DT, player, true);
-      if (r.magicPillarSpawnTriggered) spawned += 1;
-      if (ai.state !== 'ATTACK') break;
+      if (r.magicSpearFireIndex !== null) fired.push(r.magicSpearFireIndex);
+      if (ai.state !== 'ATTACK' && fired.length >= 3) break;
     }
-    expect(spawned).toBe(3);
+    expect(fired).toEqual([0, 1, 2]);
   });
 });
