@@ -80,6 +80,30 @@ const GLTF_ROLL_TUMBLE_PORTION = 0.78;
 
 const ALL_ACTIONS: readonly InputAction[] = ['ROLL', 'ATTACK_LIGHT', 'ATTACK_HEAVY', 'HEAL'];
 
+function isLowerBodyTrack(trackName: string): boolean {
+  const dotIdx = trackName.lastIndexOf('.');
+  const nodeName = (dotIdx >= 0 ? trackName.slice(0, dotIdx) : trackName).toLowerCase();
+  return (
+    nodeName.includes('upleg') ||
+    nodeName.includes('leftleg') ||
+    nodeName.includes('rightleg') ||
+    nodeName.includes('foot') ||
+    nodeName.includes('toebase') ||
+    nodeName.includes('toe_end')
+  );
+}
+
+function filterClipTracks(
+  clip: THREE.AnimationClip | null,
+  name: string,
+  predicate: (trackName: string) => boolean,
+): THREE.AnimationClip | null {
+  if (!clip) return null;
+  const tracks = clip.tracks.filter((track) => predicate(track.name));
+  if (tracks.length === 0) return null;
+  return new THREE.AnimationClip(name, clip.duration, tracks);
+}
+
 function ease01(value: number): number {
   const t = clamp(value, 0, 1);
   return t * t * (3 - 2 * t);
@@ -173,6 +197,15 @@ export class Player {
   private gltfRollPivot: THREE.Group | null = null;
   private gltfAction: THREE.AnimationAction | null = null;
   private gltfActionKey = '';
+  private gltfLegAction: THREE.AnimationAction | null = null;
+  private gltfLegKey = '';
+  private gltfDrinkUpperClip: THREE.AnimationClip | null = null;
+  private gltfLegClips: {
+    idle: THREE.AnimationClip | null;
+    walk: THREE.AnimationClip | null;
+    strafeLeft: THREE.AnimationClip | null;
+    strafeRight: THREE.AnimationClip | null;
+  } = { idle: null, walk: null, strafeLeft: null, strafeRight: null };
   private gltfOneShotSeq = 0;
 
   // ---------------------------------------------------------------------------
@@ -217,6 +250,7 @@ export class Player {
   private moveLocalF = 1;
   private moveLocalL = 0;
   private moveLockedOn = false;
+  private healMoving = false;
   private gltfLocomotionYaw = 0;
   private cloakSway = 0.12;
   private cloakTuck = 0;
@@ -320,6 +354,7 @@ export class Player {
     this.trail.clear();
     resetComboChain(this.comboChain);
     if (this.estus.active) this.estus.active = false;
+    this.healMoving = false;
 
     const sourceX = Number.isFinite(payload.sourcePos.x) ? payload.sourcePos.x : this.position.x;
     const sourceZ = Number.isFinite(payload.sourcePos.z) ? payload.sourcePos.z : this.position.z;
@@ -394,6 +429,7 @@ export class Player {
     this.moveLocalF = 1;
     this.moveLocalL = 0;
     this.moveLockedOn = false;
+    this.healMoving = false;
     this.gltfLocomotionYaw = 0;
     this.cloakTuck = 0;
     this.cloakSway = 0.12;
@@ -426,6 +462,7 @@ export class Player {
     this.moveLocalF = 1;
     this.moveLocalL = 0;
     this.moveLockedOn = false;
+    this.healMoving = false;
     this.gltfLocomotionYaw = 0;
 
     if (moving && step > 0) {
@@ -739,6 +776,7 @@ export class Player {
           movingVisual = true;
           walkingForSteps = true;
         }
+        this.healMoving = hasMove;
 
         if (hasLockedTarget) {
           this.faceYaw(lockYaw, step, 10);
@@ -746,8 +784,21 @@ export class Player {
           this.faceYaw(Math.atan2(moveX, moveZ), step, 10);
         }
 
+        if (hasMove && hasLockedTarget) {
+          const sinY = Math.sin(this.yaw);
+          const cosY = Math.cos(this.yaw);
+          this.moveLocalF = moveX * sinY + moveZ * cosY;
+          this.moveLocalL = moveX * cosY - moveZ * sinY;
+          this.moveLockedOn = true;
+        } else {
+          this.moveLocalF = 1;
+          this.moveLocalL = 0;
+          this.moveLockedOn = false;
+        }
+
         if (result.finished || this.stateElapsed >= PLAYER_CONSTANTS.ESTUS_DURATION_SEC) {
           this.estus.active = false;
+          this.healMoving = false;
           this.state = 'IDLE';
           this.stateElapsed = 0;
           const next = input.consumeBufferedAction(ALL_ACTIONS);
@@ -908,8 +959,37 @@ export class Player {
 
     this.cloakRoot.visible = false;
 
+    // Cache upper/lower-body clip masks so drinking Estus animates legs cleanly
+    // while moving without restarting Drink_Flask or diluting leg weights.
+    const drinkClip = rig.getClip(['Drink_Flask']);
+    this.gltfDrinkUpperClip = filterClipTracks(
+      drinkClip,
+      'Drink_Flask_Upper',
+      (trackName) => !isLowerBodyTrack(trackName),
+    );
+    this.gltfLegClips = {
+      idle: filterClipTracks(
+        rig.getClip(['Idle_Combat', 'Idle']),
+        'Idle_Legs',
+        isLowerBodyTrack,
+      ),
+      walk: filterClipTracks(rig.getClip(['Walk', 'Run']), 'Walk_Legs', isLowerBodyTrack),
+      strafeLeft: filterClipTracks(
+        rig.getClip(['Strafe_Left', 'Walk']),
+        'Strafe_Left_Legs',
+        isLowerBodyTrack,
+      ),
+      strafeRight: filterClipTracks(
+        rig.getClip(['Strafe_Right', 'Walk']),
+        'Strafe_Right_Legs',
+        isLowerBodyTrack,
+      ),
+    };
+
     this.gltfAction = null;
     this.gltfActionKey = '';
+    this.gltfLegAction = null;
+    this.gltfLegKey = '';
     this.updateGltfAnimation(0);
     this.updateWeaponVisibility();
     this.group.updateMatrixWorld(true);
@@ -937,6 +1017,10 @@ export class Player {
     }
     this.gltfAction = null;
     this.gltfActionKey = '';
+    this.gltfLegAction = null;
+    this.gltfLegKey = '';
+    this.gltfDrinkUpperClip = null;
+    this.gltfLegClips = { idle: null, walk: null, strafeLeft: null, strafeRight: null };
     if (this.estusFlask.parent !== this.handL) {
       this.estusFlask.removeFromParent();
       this.handL.add(this.estusFlask);
@@ -1859,6 +1943,7 @@ export class Player {
   // ---------------------------------------------------------------------------
   private resetGltfAnimation(): void {
     this.gltfLocomotionYaw = 0;
+    this.healMoving = false;
     if (this.gltfRollPivot) {
       this.gltfRollPivot.rotation.set(0, 0, 0);
       this.gltfRollPivot.position.set(0, GLTF_ROLL_PIVOT_REST_Y, 0);
@@ -1868,6 +1953,8 @@ export class Player {
     this.gltfRig.mixer.setTime(0);
     this.gltfAction = null;
     this.gltfActionKey = '';
+    this.gltfLegAction = null;
+    this.gltfLegKey = '';
   }
 
   private updateGltfAnimation(step: number): void {
@@ -1983,21 +2070,89 @@ export class Player {
     }
 
     if (key !== this.gltfActionKey) {
-      this.startGltfAction(
-        rig,
-        candidates,
-        key,
-        loop,
-        targetDurationSec,
-        clampAtEnd,
-        isLocomotion ? locoTimeScale : 1,
-      );
+      if (state === 'HEAL' && this.gltfDrinkUpperClip) {
+        this.startGltfClipAction(
+          rig,
+          this.gltfDrinkUpperClip,
+          key,
+          false,
+          targetDurationSec,
+          true,
+          1,
+          GLTF_FADE_SEC,
+        );
+      } else {
+        this.startGltfAction(
+          rig,
+          candidates,
+          key,
+          loop,
+          targetDurationSec,
+          clampAtEnd,
+          isLocomotion ? locoTimeScale : 1,
+        );
+      }
     } else if (isLocomotion && this.gltfAction) {
       this.gltfAction.timeScale = locoTimeScale;
     }
 
+    // Drive legs independently during HEAL so walking/strafing while drinking
+    // moves the feet naturally without restarting Drink_Flask.
+    let healDiagYaw = 0;
+    if (state === 'HEAL' && this.gltfDrinkUpperClip) {
+      let desiredLegClip: THREE.AnimationClip | null = this.gltfLegClips.idle;
+      let desiredLegKey = 'HEAL_LEG:IDLE';
+      let desiredLegScale = 1;
+      if (this.healMoving) {
+        if (this.moveLockedOn) {
+          const f = this.moveLocalF;
+          const l = this.moveLocalL;
+          const absF = Math.abs(f);
+          if (absF < 0.25 && Math.abs(l) > 0.05) {
+            if (l > 0) {
+              desiredLegClip = this.gltfLegClips.strafeLeft ?? this.gltfLegClips.walk;
+              desiredLegKey = 'HEAL_LEG:STRAFE_L';
+            } else {
+              desiredLegClip = this.gltfLegClips.strafeRight ?? this.gltfLegClips.walk;
+              desiredLegKey = 'HEAL_LEG:STRAFE_R';
+            }
+            desiredLegScale = 0.72;
+          } else if (f >= 0) {
+            desiredLegClip = this.gltfLegClips.walk;
+            desiredLegKey = 'HEAL_LEG:WALK';
+            desiredLegScale = 0.72;
+            healDiagYaw = clamp(Math.atan2(l, Math.max(absF, 0.001)), -0.6, 0.6);
+          } else {
+            desiredLegClip = this.gltfLegClips.walk;
+            desiredLegKey = 'HEAL_LEG:WALK';
+            desiredLegScale = -0.72;
+            healDiagYaw = clamp(Math.atan2(-l, Math.max(absF, 0.001)), -0.6, 0.6);
+          }
+        } else {
+          desiredLegClip = this.gltfLegClips.walk;
+          desiredLegKey = 'HEAL_LEG:WALK';
+          desiredLegScale = 0.72;
+        }
+      }
+      if (desiredLegKey !== this.gltfLegKey) {
+        this.startGltfLegAction(rig, desiredLegClip, desiredLegKey, desiredLegScale);
+      } else if (this.gltfLegAction) {
+        this.gltfLegAction.timeScale = desiredLegScale;
+      }
+    } else if (this.gltfLegAction) {
+      const legFadeSec =
+        state === 'ROLL' || state === 'ATTACK_LIGHT' || state === 'ATTACK_HEAVY'
+          ? GLTF_SNAPPY_FADE_SEC
+          : GLTF_FADE_SEC;
+      this.gltfLegAction.fadeOut(legFadeSec);
+      this.gltfLegAction = null;
+      this.gltfLegKey = '';
+    }
+
     if (isLocomotion) {
       this.gltfLocomotionYaw = damp(this.gltfLocomotionYaw, targetDiagYaw, 11, step);
+    } else if (state === 'HEAL') {
+      this.gltfLocomotionYaw = damp(this.gltfLocomotionYaw, healDiagYaw, 10, step);
     } else if (state === 'IDLE') {
       this.gltfLocomotionYaw = damp(this.gltfLocomotionYaw, 0, 14, step);
     } else {
@@ -2064,8 +2219,26 @@ export class Player {
     clampAtEnd: boolean,
     loopTimeScale = 1,
   ): void {
-    this.gltfActionKey = key;
     const clip = rig.getClip(candidates);
+    const snappy =
+      key.startsWith('ATTACK_LIGHT') ||
+      key.startsWith('ATTACK_HEAVY') ||
+      key.startsWith('ROLL');
+    const fadeSec = snappy ? GLTF_SNAPPY_FADE_SEC : GLTF_FADE_SEC;
+    this.startGltfClipAction(rig, clip, key, loop, targetDurationSec, clampAtEnd, loopTimeScale, fadeSec);
+  }
+
+  private startGltfClipAction(
+    rig: RiggedCharacterInstance,
+    clip: THREE.AnimationClip | null,
+    key: string,
+    loop: boolean,
+    targetDurationSec: number,
+    clampAtEnd: boolean,
+    loopTimeScale: number,
+    fadeSec: number,
+  ): void {
+    this.gltfActionKey = key;
     const prev = this.gltfAction;
     if (!clip) {
       if (prev) {
@@ -2081,12 +2254,6 @@ export class Player {
       scale = clip.duration / targetDurationSec;
       if (!Number.isFinite(scale) || scale <= 0) scale = 1;
     }
-
-    const snappy =
-      key.startsWith('ATTACK_LIGHT') ||
-      key.startsWith('ATTACK_HEAVY') ||
-      key.startsWith('ROLL');
-    const fadeSec = snappy ? GLTF_SNAPPY_FADE_SEC : GLTF_FADE_SEC;
 
     if (prev === next) {
       // Consecutive combo hits reuse the same Sword_Attack clip action, so
@@ -2116,6 +2283,46 @@ export class Player {
       prev.crossFadeTo(next, fadeSec, false);
     }
     this.gltfAction = next;
+  }
+
+  private startGltfLegAction(
+    rig: RiggedCharacterInstance,
+    clip: THREE.AnimationClip | null,
+    key: string,
+    timeScale: number,
+  ): void {
+    this.gltfLegKey = key;
+    const prev = this.gltfLegAction;
+    if (!clip) {
+      if (prev) {
+        prev.fadeOut(GLTF_FADE_SEC);
+        this.gltfLegAction = null;
+      }
+      return;
+    }
+
+    const next = rig.mixer.clipAction(clip);
+    const scale = Number.isFinite(timeScale) && timeScale !== 0 ? timeScale : 1;
+    if (prev === next) {
+      next.timeScale = scale;
+      return;
+    }
+
+    next.reset();
+    next.enabled = true;
+    next.setEffectiveWeight(1);
+    next.setLoop(THREE.LoopRepeat, Infinity);
+    next.clampWhenFinished = false;
+    next.timeScale = scale;
+    next.paused = false;
+    next.play();
+
+    if (prev) {
+      prev.crossFadeTo(next, GLTF_FADE_SEC, false);
+    } else {
+      next.fadeIn(GLTF_FADE_SEC);
+    }
+    this.gltfLegAction = next;
   }
 
   // ---------------------------------------------------------------------------
