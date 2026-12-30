@@ -9,3 +9,17 @@ coverage/
 .agents/
 skills-lock.json
 AGENTS.md
+
+# Local project docs and progress tracking
+SPEC.md
+promt.md
+artifacts/game-progress.md
+tasks/plan.md
+tasks/todo.md
+
+# Local env, IDE, and OS files
+.env
+.env.*
+.vscode/
+.idea/
+Thumbs.db
