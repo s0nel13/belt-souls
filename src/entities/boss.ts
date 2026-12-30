@@ -81,9 +81,6 @@ export class Boss {
   private phase2VisualFactor = 0;
   private walkPhase = 0;
   private internalElapsed = 0;
-  private buckleSparkTimer = 0;
-  private chargeDustTimer = 0;
-  private reverseWindupVfxDone = false;
   private pendingBeltImpact = false;
   private pendingBeltImpactReverse = false;
   private introWaitRemainingSec = 0;
@@ -265,9 +262,6 @@ export class Boss {
     this.phase2VisualFactor = 0;
     this.walkPhase = 0;
     this.internalElapsed = 0;
-    this.buckleSparkTimer = 0;
-    this.chargeDustTimer = 0;
-    this.reverseWindupVfxDone = false;
     this.pendingBeltImpact = false;
     this.pendingBeltImpactReverse = false;
     this.introWaitRemainingSec = 0;
@@ -484,56 +478,8 @@ export class Boss {
     this.telegraph.setState(this.phaseArcDeg(), 'NONE', 0, 0, elapsedSec);
   }
 
-  private updateVfx(result: BossAIStepResult, step: number): void {
+  private updateVfx(result: BossAIStepResult, _step: number): void {
     this.belt.getBuckleWorldPos(this.scratchBuckle);
-
-    if (result.beltMode === 'RANDOM_HOLD') {
-      const p = clamp(result.phaseProgress, 0, 1);
-      // Smoothly ramp buckle sparks & amber heat as the boss draws deeper.
-      this.buckleSparkTimer -= step;
-      if (this.buckleSparkTimer <= 0) {
-        this.buckleSparkTimer = 0.24 - 0.16 * p;
-        const count = p > 0.68 ? 5 : p > 0.35 ? 3 : 2;
-        this.pools.spawnSparks(this.scratchBuckle, count, p > 0.6 ? 0xffde88 : 0xffb347);
-      }
-
-      // Subtle rising floor dust & embers around boss feet (pressure cue, no red circle).
-      if (p > 0.22) {
-        this.chargeDustTimer -= step;
-        if (this.chargeDustTimer <= 0) {
-          this.chargeDustTimer = 0.26 - 0.12 * p;
-          const angle = this.internalElapsed * 2.7;
-          const radius = 1.05 + (1 - p) * 0.45;
-          this.scratchVfxPos.set(
-            this.ai.position.x + Math.sin(angle) * radius,
-            0.08,
-            this.ai.position.z + Math.cos(angle) * radius,
-          );
-          this.pools.spawnDust(this.scratchVfxPos, 2, 0.55);
-          if (p > 0.5) {
-            this.pools.spawnEmbers(this.scratchVfxPos, 2);
-          }
-        }
-      }
-    } else {
-      this.buckleSparkTimer = 0;
-      this.chargeDustTimer = 0;
-    }
-
-    if (this.ai.beltPhase === 'REVERSE_WINDUP') {
-      if (!this.reverseWindupVfxDone) {
-        this.reverseWindupVfxDone = true;
-        this.pools.spawnSparks(this.scratchBuckle, 10, 0xff8a3a);
-      }
-    } else {
-      this.reverseWindupVfxDone = false;
-    }
-
-    if (result.beltSnapTellTriggered) {
-      this.pools.spawnSparks(this.scratchBuckle, 24, 0xfff2c2);
-      this.scratchVfxPos.set(this.ai.position.x, 0.08, this.ai.position.z);
-      this.pools.spawnDust(this.scratchVfxPos, 8, 1.35);
-    }
 
     if (result.beltStrikeTriggered) {
       this.pendingBeltImpact = true;

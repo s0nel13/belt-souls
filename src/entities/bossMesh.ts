@@ -1687,20 +1687,19 @@ export class BossMeshRig {
     this.applyModelDeltaRotation(this.gltfLeftHand, root, 0, 1, 0, handY);
   }
 
-  private applyGltfMaterials(p2Blend: number, healFlash: number, chargeGlow = 0): void {
+  private applyGltfMaterials(p2Blend: number, healFlash: number, _chargeGlow = 0): void {
     if (this.gltfMaterials.length === 0) return;
     const p2 = clamp(p2Blend, 0, 1);
     const heal = clamp(healFlash, 0, 1);
-    const charge = clamp(chargeGlow, 0, 1);
-    const tintMix = Math.min(1, p2 * 0.28 + heal * 0.35 + charge * 0.1);
-    const emissiveMix = Math.min(1, p2 * 0.65 + heal * 0.5 + charge * 0.35);
+    const tintMix = Math.min(1, p2 * 0.28 + heal * 0.35);
+    const emissiveMix = Math.min(1, p2 * 0.65 + heal * 0.5);
     for (let i = 0; i < this.gltfMaterials.length; i++) {
       const entry = this.gltfMaterials[i];
       if (!entry) continue;
       entry.material.color.copy(entry.baseColor).lerp(this.gltfCrimsonTint, tintMix);
       entry.material.emissive.copy(entry.baseEmissive).lerp(this.gltfCrimsonEmissive, emissiveMix);
       entry.material.emissiveIntensity =
-        entry.baseEmissiveIntensity + p2 * 0.32 + heal * 2.6 + charge * 0.24;
+        entry.baseEmissiveIntensity + p2 * 0.32 + heal * 2.6;
     }
   }
 
