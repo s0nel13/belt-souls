@@ -934,3 +934,84 @@ describe('Moveset, cadence, gap closer, poise and death', () => {
     expect(ai.applyDamage(10, 0).hp).toBe(650); // dormant ignores damage
   });
 });
+
+describe('Boss moveset v2: fist backstep, Phase 2 magic, and transition blast', () => {
+  it('chains CLOSE_SWIPE into BACKSTEP_RETREAT when close and rng < 0.45', () => {
+    const rng = createRng([0.6, 0.2], 0.9); // select CLOSE_SWIPE, then trigger backstep
+    const ai = new BossAI({ x: 0, y: 0, z: 0 }, rng.fn);
+    ai.activate();
+    const player: Vec3 = { x: 0, y: 0, z: 2 };
+
+    const swipe = runUntil(ai, player, 0, () => ai.activeAttack === 'CLOSE_SWIPE', 200);
+    expect(swipe.result.beltMode).toBe('IDLE'); // belt hangs slack during armored fist hook
+
+    const backstep = runUntil(ai, player, swipe.time, (r) => r.backstepTriggered, 200);
+    expect(ai.activeAttack).toBe('BACKSTEP_RETREAT');
+    expect(backstep.result.beltMode).toBe('IDLE');
+    const startZ = ai.position.z;
+
+    runUntil(ai, player, backstep.time, () => ai.state !== 'ATTACK', 200);
+    expect(startZ - ai.position.z).toBeGreaterThan(3.8);
+  });
+
+  it('triggers PHASE2_TRANSITION once at HP <= 325 with a 360-degree shockwave blast', () => {
+    const ai = new BossAI({ x: 0, y: 0, z: 0 }, createRng([], 0).fn);
+    ai.activate();
+    ai.applyDamage(325, 0);
+
+    const blast = runUntil(ai, FRONT_PLAYER, 0, (r) => r.phase2BlastTriggered, 100);
+    expect(ai.activeAttack).toBe('PHASE2_TRANSITION');
+    expect(blast.result.activeHit?.reach).toBeCloseTo(BOSS_CONSTANTS.PHASE2_TRANSITION.RADIUS, 5);
+    expect(blast.result.activeHit?.arcDeg).toBe(360);
+    expect(blast.result.activeHit?.damage).toBe(BOSS_CONSTANTS.PHASE2_TRANSITION.DAMAGE);
+
+    // Returns to neutral and never triggers transition blast again.
+    const done = runUntil(ai, FRONT_PLAYER, blast.time, () => ai.state !== 'ATTACK', 100);
+    expect(done.result.phase2BlastTriggered).toBe(false);
+    ai.applyDamage(50, 0);
+    const after = ai.step(DT, FRONT_PLAYER, true);
+    expect(after.phase2BlastTriggered).toBe(false);
+  });
+
+  it('casts MAGIC_SPEARS in Phase 2 and fires 3 spears in sequence', () => {
+    // At 6 m (mid-range): weights = belt 5, spears 2.6, pillars 2.6 (total 10.2) -> 0.65 picks spears.
+    const rng = createRng([0.65], 0);
+    const ai = new BossAI({ x: 0, y: 0, z: 0 }, rng.fn);
+    ai.activate();
+    ai.applyDamage(325, 0);
+    const player: Vec3 = { x: 0, y: 0, z: 6 };
+
+    const cast = runUntil(ai, player, 0, (r) => r.magicCastTriggered === 'spears', 200);
+    expect(ai.activeAttack).toBe('MAGIC_SPEARS');
+    expect(cast.result.beltMode).toBe('IDLE');
+
+    const fired: number[] = [];
+    for (let i = 0; i < 120; i++) {
+      const r = ai.step(DT, player, true);
+      if (r.magicSpearFireIndex !== null) fired.push(r.magicSpearFireIndex);
+      if (ai.state !== 'ATTACK') break;
+    }
+    expect(fired).toEqual([0, 1, 2]);
+  });
+
+  it('casts MAGIC_PILLARS in Phase 2 and spawns 3 staggered ground pillars', () => {
+    // At 6 m (mid-range): roll 0.9 picks MAGIC_PILLARS.
+    const rng = createRng([0.9], 0);
+    const ai = new BossAI({ x: 0, y: 0, z: 0 }, rng.fn);
+    ai.activate();
+    ai.applyDamage(325, 0);
+    const player: Vec3 = { x: 0, y: 0, z: 6 };
+
+    const cast = runUntil(ai, player, 0, (r) => r.magicCastTriggered === 'pillars', 200);
+    expect(ai.activeAttack).toBe('MAGIC_PILLARS');
+    expect(cast.result.beltMode).toBe('IDLE');
+
+    let spawned = 0;
+    for (let i = 0; i < 120; i++) {
+      const r = ai.step(DT, player, true);
+      if (r.magicPillarSpawnTriggered) spawned += 1;
+      if (ai.state !== 'ATTACK') break;
+    }
+    expect(spawned).toBe(3);
+  });
+});
