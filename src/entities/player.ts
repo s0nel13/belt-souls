@@ -84,6 +84,7 @@ function isLowerBodyTrack(trackName: string): boolean {
   const dotIdx = trackName.lastIndexOf('.');
   const nodeName = (dotIdx >= 0 ? trackName.slice(0, dotIdx) : trackName).toLowerCase();
   return (
+    nodeName.includes('hips') ||
     nodeName.includes('upleg') ||
     nodeName.includes('leftleg') ||
     nodeName.includes('rightleg') ||
@@ -2069,9 +2070,9 @@ export class Player {
       this.gltfAction.timeScale = locoTimeScale;
     }
 
-    // Drive legs independently during HEAL so walking/strafing while drinking
-    // moves the feet naturally without restarting Drink_Flask.
-    let healDiagYaw = 0;
+    // Drive hips + legs independently during HEAL so the pelvis stays matched
+    // to Walk/Strafe/Idle (avoiding the 58 deg Idle_Combat->Walk hip twist and
+    // 13 cm sink) while Drink_Flask_Upper animates spine/head/arms cleanly.
     if (state === 'HEAL' && this.gltfDrinkUpperClip) {
       let desiredLegClip: THREE.AnimationClip | null = this.gltfLegClips.idle;
       let desiredLegKey = 'HEAL_LEG:IDLE';
@@ -2094,12 +2095,10 @@ export class Player {
             desiredLegClip = this.gltfLegClips.walk;
             desiredLegKey = 'HEAL_LEG:WALK';
             desiredLegScale = 0.72;
-            healDiagYaw = clamp(Math.atan2(l, Math.max(absF, 0.001)), -0.6, 0.6);
           } else {
             desiredLegClip = this.gltfLegClips.walk;
             desiredLegKey = 'HEAL_LEG:WALK';
             desiredLegScale = -0.72;
-            healDiagYaw = clamp(Math.atan2(-l, Math.max(absF, 0.001)), -0.6, 0.6);
           }
         } else {
           desiredLegClip = this.gltfLegClips.walk;
@@ -2124,9 +2123,7 @@ export class Player {
 
     if (isLocomotion) {
       this.gltfLocomotionYaw = damp(this.gltfLocomotionYaw, targetDiagYaw, 11, step);
-    } else if (state === 'HEAL') {
-      this.gltfLocomotionYaw = damp(this.gltfLocomotionYaw, healDiagYaw, 10, step);
-    } else if (state === 'IDLE') {
+    } else if (state === 'IDLE' || state === 'HEAL') {
       this.gltfLocomotionYaw = damp(this.gltfLocomotionYaw, 0, 14, step);
     } else {
       this.gltfLocomotionYaw = 0;
