@@ -78,7 +78,7 @@ const GLTF_ROLL_PIVOT_REST_Y = 0.85;
 const GLTF_ROLL_TUCK_OFFSET = 0.32;
 const GLTF_ROLL_TUMBLE_PORTION = 0.78;
 
-const ALL_ACTIONS: readonly InputAction[] = ['ROLL', 'ATTACK_LIGHT', 'ATTACK_HEAVY', 'HEAL'];
+const ALL_ACTIONS: readonly InputAction[] = ['ROLL', 'ATTACK_LIGHT', 'HEAL'];
 
 function isLowerBodyTrack(trackName: string): boolean {
   const dotIdx = trackName.lastIndexOf('.');
@@ -692,7 +692,7 @@ export class Player {
 
           // Crisp combo chaining out of late recovery on Hits 1 & 2.
           if (canEarlyCancelAttack(this.stateElapsed, def, 'ATTACK_LIGHT', isFinisher)) {
-            const nextAttack = input.consumeBufferedAction(['ATTACK_LIGHT', 'ATTACK_HEAVY']);
+            const nextAttack = input.consumeBufferedAction(['ATTACK_LIGHT']);
             if (nextAttack) {
               this.attackHasActive = false;
               this.trail.setActive(false);
@@ -1086,16 +1086,6 @@ export class Player {
           lockYaw,
         );
       }
-      case 'ATTACK_HEAVY':
-        return this.startAttack(
-          'heavy',
-          0,
-          moveDirX,
-          moveDirZ,
-          hasMove,
-          hasLockedTarget,
-          lockYaw,
-        );
       case 'HEAL':
         return this.startHeal();
       default:

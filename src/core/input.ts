@@ -338,7 +338,6 @@ export class InputManager {
       this.lockOnQueued = true;
     } else if (event.button === 2) {
       event.preventDefault();
-      this.buffer.push('ATTACK_HEAVY');
     }
   };
 

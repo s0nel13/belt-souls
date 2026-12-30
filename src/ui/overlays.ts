@@ -16,7 +16,7 @@ const CONTROL_ROWS: readonly ControlRow[] = Object.freeze([
   Object.freeze({ keys: 'WASD', action: 'движение' }),
   Object.freeze({ keys: 'Shift', action: 'бег' }),
   Object.freeze({ keys: 'Space', action: 'перекат' }),
-  Object.freeze({ keys: 'ЛКМ / ПКМ', action: 'лёгкая / сильная атака' }),
+  Object.freeze({ keys: 'ЛКМ', action: 'атака' }),
   Object.freeze({ keys: 'R', action: 'фляга лечения' }),
   Object.freeze({ keys: '1 / 2', action: 'смена оружия' }),
   Object.freeze({ keys: 'Tab / СКМ', action: 'захват цели' }),
