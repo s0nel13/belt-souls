@@ -142,7 +142,7 @@ export class SceneRenderer {
     this.envRenderTarget = pmrem.fromScene(roomEnvironment, 0.04);
     roomEnvironment.dispose();
     this.scene.environment = this.envRenderTarget.texture;
-    this.scene.environmentIntensity = 0.28;
+    this.scene.environmentIntensity = 0.36;
     pmrem.dispose();
 
     this.textures = new ProceduralTextures();
@@ -151,7 +151,7 @@ export class SceneRenderer {
     this.scene.add(this.sky.mesh);
 
     // 1. Shadow-casting eclipse key light (angled, follows player XZ).
-    this.moonLight = new THREE.DirectionalLight(0xa4b8d4, 1.35);
+    this.moonLight = new THREE.DirectionalLight(0xa4b8d4, 1.55);
     this.moonLight.name = 'MoonLight';
     this.moonLight.castShadow = true;
     this.moonLight.shadow.mapSize.set(
@@ -174,13 +174,13 @@ export class SceneRenderer {
     this.scene.add(this.moonTarget);
     this.scene.add(this.moonLight);
 
-    // 2. Low ambient hemisphere fill for deep gothic shadows.
-    this.hemiLight = new THREE.HemisphereLight(0x4d5b72, 0x14100e, 0.45);
+    // 2. Low ambient hemisphere fill for readable gothic shadows.
+    this.hemiLight = new THREE.HemisphereLight(0x4d5b72, 0x14100e, 0.62);
     this.hemiLight.name = 'HemisphereLight';
     this.scene.add(this.hemiLight);
 
     // 3. Shadowless opposing rim light so dark armor silhouettes pop.
-    this.rimLight = new THREE.DirectionalLight(0x6d84a8, 0.45);
+    this.rimLight = new THREE.DirectionalLight(0x6d84a8, 0.58);
     this.rimLight.name = 'RimLight';
     this.rimLight.position.set(-16, 12, 20);
     this.scene.add(this.rimLight);
@@ -259,16 +259,16 @@ export class SceneRenderer {
     }
 
     this.moonLight.color.copy(this.moonP1Color).lerp(this.moonP2Color, factor);
-    this.moonLight.intensity = lerp(1.35, 1.25, factor);
+    this.moonLight.intensity = lerp(1.55, 1.45, factor);
 
     this.hemiLight.color.copy(this.hemiSkyP1Color).lerp(this.hemiSkyP2Color, factor);
     this.hemiLight.groundColor
       .copy(this.hemiGroundP1Color)
       .lerp(this.hemiGroundP2Color, factor);
-    this.hemiLight.intensity = lerp(0.45, 0.38, factor);
+    this.hemiLight.intensity = lerp(0.62, 0.52, factor);
 
     this.rimLight.color.copy(this.rimP1Color).lerp(this.rimP2Color, factor);
-    this.rimLight.intensity = lerp(0.45, 0.65, factor);
+    this.rimLight.intensity = lerp(0.58, 0.78, factor);
   }
 
   updateLights(playerPos: Vec3, flames: readonly FlameSource[], elapsedSec: number): void {
