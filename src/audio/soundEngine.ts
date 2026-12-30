@@ -2217,6 +2217,128 @@ export class SoundEngine {
     });
   }
 
+  /** Eerie hushed whisper and muted pale bell for the NPC summoner ritual. */
+  playSummonRitual(): void {
+    this.withRunning((ctx, dry, reverb) => {
+      const t = ctx.currentTime;
+      const out = createOutput(ctx, dry, reverb, 0.35, 0.95);
+      scheduleNoise(ctx, out, this.pinkNoise, t, {
+        filterType: 'bandpass',
+        freqStart: 420,
+        freqEnd: 880,
+        q: 1.8,
+        attackSec: 0.22,
+        peak: 0.085,
+        decaySec: 0.75,
+        offsetSec: Math.random() * 1.5,
+      });
+      scheduleTone(ctx, out, t + 0.08, {
+        type: 'sine',
+        freqStart: 196,
+        freqEnd: 194,
+        attackSec: 0.08,
+        peak: 0.075,
+        decaySec: 1.35,
+      });
+      scheduleTone(ctx, out, t + 0.14, {
+        type: 'sine',
+        freqStart: 293.66,
+        freqEnd: 291,
+        attackSec: 0.12,
+        peak: 0.045,
+        decaySec: 1.2,
+      });
+    });
+  }
+
+  /** Cold spectral wind breath as the ghostly player clone materializes. */
+  playPhantomAppear(): void {
+    this.withRunning((ctx, dry, reverb) => {
+      const t = ctx.currentTime;
+      const out = createOutput(ctx, dry, reverb, 0.42, 1.0);
+      scheduleNoise(ctx, out, this.pinkNoise, t, {
+        filterType: 'bandpass',
+        freqStart: 260,
+        freqEnd: 1250,
+        q: 1.4,
+        attackSec: 0.35,
+        peak: 0.095,
+        decaySec: 0.95,
+        offsetSec: Math.random() * 1.5,
+      });
+      scheduleTone(ctx, out, t + 0.08, {
+        type: 'sine',
+        freqStart: 146.83,
+        freqEnd: 144,
+        attackSec: 0.24,
+        peak: 0.06,
+        decaySec: 1.45,
+      });
+    });
+  }
+
+  /** Heavy armored lunge and brutal throat-grab crunch during the execution cutscene. */
+  playExecutionDashGrab(): void {
+    this.withRunning((ctx, dry, reverb) => {
+      const t = ctx.currentTime;
+      const out = createOutput(ctx, dry, reverb, 0.82, 0.55);
+      scheduleNoise(ctx, out, this.brownNoise, t, {
+        filterType: 'lowpass',
+        freqStart: 420,
+        freqEnd: 90,
+        q: 0.8,
+        attackSec: 0.01,
+        peak: 0.34,
+        decaySec: 0.28,
+        offsetSec: Math.random() * 1.5,
+      });
+      scheduleTone(ctx, out, t, {
+        type: 'triangle',
+        freqStart: 132,
+        freqEnd: 52,
+        attackSec: 0.006,
+        peak: 0.26,
+        decaySec: 0.22,
+      });
+    });
+  }
+
+  /** Fatal executioner cleaver cut + deep funeral sub-boom. */
+  playExecutionCleave(): void {
+    this.withRunning((ctx, dry, reverb) => {
+      const t = ctx.currentTime;
+      const out = createOutput(ctx, dry, reverb, 0.9, 0.95);
+      scheduleNoise(ctx, out, this.brownNoise, t, {
+        filterType: 'lowpass',
+        freqStart: 780,
+        freqEnd: 82,
+        q: 0.75,
+        attackSec: 0.008,
+        peak: 0.42,
+        decaySec: 0.65,
+        offsetSec: Math.random() * 1.4,
+      });
+      scheduleTone(ctx, out, t, {
+        type: 'sine',
+        freqStart: 110,
+        freqEnd: 34,
+        attackSec: 0.008,
+        peak: 0.4,
+        decaySec: 0.85,
+      });
+      scheduleNoise(ctx, out, this.pinkNoise, t + 0.015, {
+        filterType: 'bandpass',
+        freqStart: 860,
+        freqEnd: 190,
+        q: 1.4,
+        attackSec: 0.01,
+        peak: 0.2,
+        decaySec: 0.36,
+        offsetSec: Math.random() * 1.4,
+      });
+    });
+  }
+
   /** Stops ambient layers and closes the AudioContext safely. */
   dispose(): void {
     this.stopLeatherTension();

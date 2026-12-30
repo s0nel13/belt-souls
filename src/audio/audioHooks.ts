@@ -196,6 +196,30 @@ export function bindAudioHooks(events: EventBus, sound: SoundEngine): () => void
     }),
   );
 
+  unsubscribers.push(
+    events.on('SUMMONER_RITUAL', () => {
+      sound.playSummonRitual();
+    }),
+  );
+
+  unsubscribers.push(
+    events.on('PHANTOM_APPEAR', () => {
+      sound.playPhantomAppear();
+    }),
+  );
+
+  unsubscribers.push(
+    events.on('EXECUTION_DASH_GRAB', () => {
+      sound.playExecutionDashGrab();
+    }),
+  );
+
+  unsubscribers.push(
+    events.on('EXECUTION_CLEAVE', () => {
+      sound.playExecutionCleave();
+    }),
+  );
+
   return () => {
     for (const unsubscribe of unsubscribers) {
       unsubscribe();
