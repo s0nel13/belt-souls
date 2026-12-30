@@ -917,6 +917,11 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
         const progress = onRoadMobKilled(this.progression, this.getAliveRoadMobCount());
         if (progress.justUnlockedFirstClear) {
           this.showHint('Все стражи повержены — туманные врата к Надзирателю открыты', 5.0);
+        } else if (progress.showSkipMobsHint) {
+          this.showHint(
+            'Врата к боссу уже открыты — стражей можно пробежать, не убивая повторно',
+            6.5,
+          );
         }
       }),
     );

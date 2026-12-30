@@ -16,7 +16,7 @@ describe('boss fog gate mob-clear progression', () => {
     expect(state).toEqual({
       bossGateUnlocked: false,
       consecutiveMobDeathsAfterUnlock: 0,
-      skipMobsHintShown: false,
+      consecutiveFullClearsAfterUnlock: 0,
       pendingSkipHintOnRespawn: false,
     });
     expect(canEnterBossFogGate(state, 4, false)).toBe(false);
@@ -48,8 +48,14 @@ describe('boss fog gate mob-clear progression', () => {
 
   it('first-clear mob kill (alive = 0) reports justUnlockedFirstClear true', () => {
     const state = createBossGateProgression();
-    expect(onRoadMobKilled(state, 0)).toEqual({ justUnlockedFirstClear: true });
-    expect(onRoadMobKilled(state, 2)).toEqual({ justUnlockedFirstClear: false });
+    expect(onRoadMobKilled(state, 0)).toEqual({
+      justUnlockedFirstClear: true,
+      showSkipMobsHint: false,
+    });
+    expect(onRoadMobKilled(state, 2)).toEqual({
+      justUnlockedFirstClear: false,
+      showSkipMobsHint: false,
+    });
   });
 
   it('entering the fog gate with alive = 0 permanently sets bossGateUnlocked even after mobs respawn', () => {
@@ -77,29 +83,54 @@ describe('boss fog gate mob-clear progression', () => {
     );
   });
 
-  describe('smart skip-mobs hint on 2 consecutive mob deaths after unlock', () => {
-    it('queues the hint on the 2nd consecutive mob death and consumes it once on respawn', () => {
+  describe('repeatable skip-mobs hint', () => {
+    it('shows on respawn after every 2 consecutive mob deaths post-unlock', () => {
       const state = createBossGateProgression();
       onBossFogGateEntered(state, 0, false);
 
+      // Cycle 1: 2 consecutive mob deaths -> hint on respawn, streak resets.
       onPlayerDiedToMob(state);
-      expect(state.consecutiveMobDeathsAfterUnlock).toBe(1);
-      expect(state.pendingSkipHintOnRespawn).toBe(false);
       expect(consumeRespawnSkipHint(state)).toBe(false);
-
       onPlayerDiedToMob(state);
-      expect(state.consecutiveMobDeathsAfterUnlock).toBe(2);
       expect(state.pendingSkipHintOnRespawn).toBe(true);
-
       expect(consumeRespawnSkipHint(state)).toBe(true);
-      expect(state.skipMobsHintShown).toBe(true);
-      expect(state.pendingSkipHintOnRespawn).toBe(false);
+      expect(state.consecutiveMobDeathsAfterUnlock).toBe(0);
+      expect(consumeRespawnSkipHint(state)).toBe(false);
 
-      // Never spams again.
-      expect(consumeRespawnSkipHint(state)).toBe(false);
-      onPlayerDiedToMob(state);
+      // Cycle 2: 2 more consecutive mob deaths -> hint fires again!
       onPlayerDiedToMob(state);
       expect(consumeRespawnSkipHint(state)).toBe(false);
+      onPlayerDiedToMob(state);
+      expect(state.pendingSkipHintOnRespawn).toBe(true);
+      expect(consumeRespawnSkipHint(state)).toBe(true);
+      expect(state.consecutiveMobDeathsAfterUnlock).toBe(0);
+    });
+
+    it('shows for skilled players after every 2 consecutive full road-mob clears post-unlock', () => {
+      const state = createBossGateProgression();
+      onBossFogGateEntered(state, 0, false);
+
+      // Partial kills do not advance the full-clear streak.
+      expect(onRoadMobKilled(state, 2).showSkipMobsHint).toBe(false);
+      expect(state.consecutiveFullClearsAfterUnlock).toBe(0);
+
+      // Clear #1 -> boss death (keeps full-clear streak) -> Clear #2 -> hint!
+      expect(onRoadMobKilled(state, 0).showSkipMobsHint).toBe(false);
+      expect(state.consecutiveFullClearsAfterUnlock).toBe(1);
+      onBossFogGateEntered(state, 0, false);
+      onPlayerDiedToBoss(state);
+      expect(onRoadMobKilled(state, 0).showSkipMobsHint).toBe(true);
+      expect(state.consecutiveFullClearsAfterUnlock).toBe(0);
+
+      // Repeatability: 2 more full clears trigger it again.
+      expect(onRoadMobKilled(state, 0).showSkipMobsHint).toBe(false);
+      expect(onRoadMobKilled(state, 0).showSkipMobsHint).toBe(true);
+
+      // Skipping mobs resets the full-clear streak.
+      expect(onRoadMobKilled(state, 0).showSkipMobsHint).toBe(false);
+      expect(state.consecutiveFullClearsAfterUnlock).toBe(1);
+      onBossFogGateEntered(state, 4, false);
+      expect(state.consecutiveFullClearsAfterUnlock).toBe(0);
     });
 
     it('never triggers from boss deaths and resets the mob-death streak on a boss death', () => {
@@ -124,9 +155,19 @@ describe('boss fog gate mob-clear progression', () => {
 
       // 2nd consecutive mob death now queues the hint.
       onPlayerDiedToMob(state);
-      expect(state.consecutiveMobDeathsAfterUnlock).toBe(2);
       expect(state.pendingSkipHintOnRespawn).toBe(true);
       expect(consumeRespawnSkipHint(state)).toBe(true);
+    });
+
+    it('resets the full-clear streak when killed by a road mob', () => {
+      const state = createBossGateProgression();
+      onBossFogGateEntered(state, 0, false);
+      expect(onRoadMobKilled(state, 0).showSkipMobsHint).toBe(false);
+      expect(state.consecutiveFullClearsAfterUnlock).toBe(1);
+
+      onPlayerDiedToMob(state);
+      expect(state.consecutiveFullClearsAfterUnlock).toBe(0);
+      expect(state.consecutiveMobDeathsAfterUnlock).toBe(1);
     });
 
     it('ignores mob and boss deaths before the boss gate has been unlocked', () => {
@@ -136,6 +177,7 @@ describe('boss fog gate mob-clear progression', () => {
       onPlayerDiedToMob(state);
       onPlayerDiedToBoss(state);
       expect(state.consecutiveMobDeathsAfterUnlock).toBe(0);
+      expect(state.consecutiveFullClearsAfterUnlock).toBe(0);
       expect(state.pendingSkipHintOnRespawn).toBe(false);
       expect(consumeRespawnSkipHint(state)).toBe(false);
     });
@@ -151,7 +193,7 @@ describe('boss fog gate mob-clear progression', () => {
     const reloaded = createBossGateProgression();
     expect(reloaded.bossGateUnlocked).toBe(false);
     expect(reloaded.consecutiveMobDeathsAfterUnlock).toBe(0);
-    expect(reloaded.skipMobsHintShown).toBe(false);
+    expect(reloaded.consecutiveFullClearsAfterUnlock).toBe(0);
     expect(reloaded.pendingSkipHintOnRespawn).toBe(false);
     expect(canEnterBossFogGate(reloaded, 4, false)).toBe(false);
   });
