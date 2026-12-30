@@ -1136,6 +1136,7 @@ export class BossMeshRig {
     let key = 'IDLE';
     let clampAtEnd = false;
     let beltControlled = false;
+    let actionTimeScale = 1;
 
     if (state === 'DEAD') {
       candidates = ['Death01'];
@@ -1160,11 +1161,39 @@ export class BossMeshRig {
       } else if (activeAttack === 'PUNISH_WHIP_LUNGE' || activeAttack === 'GAP_CLOSER') {
         candidates = ['Sprint_Loop', 'Sword_Attack'];
         key = `ATTACK:${activeAttack}`;
-      } else if (activeAttack === 'CLOSE_SWIPE' || activeAttack === 'DOUBLE_SLASH') {
-        candidates = ['Sword_Attack', 'Punch_Cross'];
+      } else if (activeAttack === 'CLOSE_SWIPE') {
+        candidates = ['Punch_Cross', 'Punch_Jab'];
         loop = false;
         clampAtEnd = true;
+        actionTimeScale = 1.25;
+        key = 'ATTACK:CLOSE_FIST';
+      } else if (activeAttack === 'DOUBLE_SLASH') {
+        if (progress < 0.44) {
+          candidates = ['Punch_Jab', 'Punch_Cross'];
+          actionTimeScale = 1.35;
+          key = 'ATTACK:FIST_COMBO_1';
+        } else {
+          candidates = ['Punch_Cross', 'Punch_Jab'];
+          actionTimeScale = 1.25;
+          key = 'ATTACK:FIST_COMBO_2';
+        }
+        loop = false;
+        clampAtEnd = true;
+      } else if (activeAttack === 'BACKSTEP_RETREAT') {
+        candidates = ['Sword_Idle', 'Idle_Loop'];
+        key = 'ATTACK:BACKSTEP';
+      } else if (activeAttack === 'MAGIC_SPEARS' || activeAttack === 'MAGIC_PILLARS') {
+        candidates = ['Interact', 'Sword_Idle'];
+        loop = false;
+        clampAtEnd = true;
+        actionTimeScale = 1.2;
         key = `ATTACK:${activeAttack}`;
+      } else if (activeAttack === 'PHASE2_TRANSITION') {
+        candidates = ['Interact', 'Hit_Chest'];
+        loop = false;
+        clampAtEnd = true;
+        actionTimeScale = 1.45;
+        key = 'ATTACK:PHASE2_TRANSITION';
       } else {
         candidates = ['Sword_Idle', 'Idle_Loop'];
         key = 'IDLE';
@@ -1175,7 +1204,7 @@ export class BossMeshRig {
     }
 
     if (key !== this.gltfActionKey) {
-      this.startGltfAction(rig, candidates, key, loop, clampAtEnd);
+      this.startGltfAction(rig, candidates, key, loop, clampAtEnd, actionTimeScale);
       if (key === 'BELT_SLAM') this.gltfBeltPhase = 'NONE';
     }
 
@@ -1183,6 +1212,22 @@ export class BossMeshRig {
     rig.root.rotation.set(0, 0, 0);
 
     let chargeGlow = 0;
+
+    if (state === 'ATTACK' && activeAttack === 'BACKSTEP_RETREAT') {
+      const hop = Math.sin(clamp(progress, 0, 1) * Math.PI);
+      rig.root.position.y = hop * 0.42;
+      rig.root.rotation.x = 0.2 * hop;
+    } else if (
+      state === 'ATTACK' &&
+      (activeAttack === 'MAGIC_SPEARS' || activeAttack === 'MAGIC_PILLARS')
+    ) {
+      chargeGlow = 0.55 + 0.35 * Math.sin(clamp(progress, 0, 1) * Math.PI);
+      rig.root.rotation.x = -0.06;
+    } else if (state === 'ATTACK' && activeAttack === 'PHASE2_TRANSITION') {
+      chargeGlow = clamp(0.35 + progress * 0.65, 0, 1);
+      rig.root.position.y = -0.08 * (1 - progress);
+      rig.root.rotation.x = lerp(0.18, -0.14, progress);
+    }
 
     if (beltControlled && this.gltfAction) {
       const action = this.gltfAction;
@@ -1319,6 +1364,7 @@ export class BossMeshRig {
     key: string,
     loop: boolean,
     clampAtEnd: boolean,
+    timeScale = 1,
   ): void {
     this.gltfActionKey = key;
     const clip = rig.getClip(candidates);
@@ -1336,7 +1382,7 @@ export class BossMeshRig {
     next.setEffectiveWeight(1);
     next.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
     next.clampWhenFinished = !loop && clampAtEnd;
-    next.timeScale = 1;
+    next.timeScale = Number.isFinite(timeScale) && timeScale > 0 ? timeScale : 1;
     next.paused = false;
     next.play();
 
