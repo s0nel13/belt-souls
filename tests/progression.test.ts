@@ -106,25 +106,30 @@ describe('boss fog gate mob-clear progression', () => {
       expect(state.consecutiveMobDeathsAfterUnlock).toBe(0);
     });
 
-    it('shows for skilled players after every 2 consecutive full road-mob clears post-unlock', () => {
+    it('shows for skilled players on the 2nd consecutive full clear (counting unlock run as #1) and repeats every 2 clears', () => {
       const state = createBossGateProgression();
+      // Unlock run itself counts as full clear #1.
       onBossFogGateEntered(state, 0, false);
+      expect(state.consecutiveFullClearsAfterUnlock).toBe(1);
 
       // Partial kills do not advance the full-clear streak.
       expect(onRoadMobKilled(state, 2).showSkipMobsHint).toBe(false);
+      expect(state.consecutiveFullClearsAfterUnlock).toBe(1);
+
+      // Boss death preserves the full-clear streak.
+      onPlayerDiedToBoss(state);
+
+      // 2nd consecutive full clear -> hint fires immediately and resets streak to 0!
+      expect(onRoadMobKilled(state, 0).showSkipMobsHint).toBe(true);
       expect(state.consecutiveFullClearsAfterUnlock).toBe(0);
 
-      // Clear #1 -> boss death (keeps full-clear streak) -> Clear #2 -> hint!
+      // Repeatability: next 2 consecutive full clears trigger it again.
       expect(onRoadMobKilled(state, 0).showSkipMobsHint).toBe(false);
       expect(state.consecutiveFullClearsAfterUnlock).toBe(1);
       onBossFogGateEntered(state, 0, false);
       onPlayerDiedToBoss(state);
       expect(onRoadMobKilled(state, 0).showSkipMobsHint).toBe(true);
       expect(state.consecutiveFullClearsAfterUnlock).toBe(0);
-
-      // Repeatability: 2 more full clears trigger it again.
-      expect(onRoadMobKilled(state, 0).showSkipMobsHint).toBe(false);
-      expect(onRoadMobKilled(state, 0).showSkipMobsHint).toBe(true);
 
       // Skipping mobs resets the full-clear streak.
       expect(onRoadMobKilled(state, 0).showSkipMobsHint).toBe(false);
@@ -162,7 +167,6 @@ describe('boss fog gate mob-clear progression', () => {
     it('resets the full-clear streak when killed by a road mob', () => {
       const state = createBossGateProgression();
       onBossFogGateEntered(state, 0, false);
-      expect(onRoadMobKilled(state, 0).showSkipMobsHint).toBe(false);
       expect(state.consecutiveFullClearsAfterUnlock).toBe(1);
 
       onPlayerDiedToMob(state);

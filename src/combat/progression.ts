@@ -60,7 +60,9 @@ export function onBossFogGateEntered(
   if (alive === 0) {
     if (!state.bossGateUnlocked) {
       state.bossGateUnlocked = true;
-      state.consecutiveFullClearsAfterUnlock = 0;
+      // Count the initial unlock run as full clear #1 so clearing all mobs a
+      // second time in a row immediately shows the skip-mobs hint.
+      state.consecutiveFullClearsAfterUnlock = 1;
       state.consecutiveMobDeathsAfterUnlock = 0;
     }
     return;
