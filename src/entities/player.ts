@@ -304,10 +304,7 @@ export class Player {
   }
 
   notifyHitLanded(): void {
-    this.tintedBlade = this.weaponId;
-    this.bloodTimer = BLOOD_TINT_SEC;
-    this.applyBloodAmount(1);
-    this.lastBloodAmount = 1;
+    // Keep weapon steel PBR clean (removed V1 emissive red blade tint).
   }
 
   takeDamage(payload: DamagePayload): boolean {
