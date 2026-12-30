@@ -47,7 +47,7 @@ const BELT_HALF_THICKNESS = 0.0225;
 const BELT_UV_V_REPEAT = 10;
 const SNAP_WHIP_START = 0.58;
 const REVERSE_WHIP_START = 0.68;
-const APEX_Y = 4.8;
+const APEX_Y = 5.25;
 
 const TRAIL_COLOR = 0xff2a10;
 const BUCKLE_BASE_COLOR = 0xd49b4b;
@@ -576,17 +576,18 @@ export class BossBelt {
         this.lastMode === 'REVERSE_STRIKE';
       if (fromStrike) {
         if (p < REVERSE_WHIP_START) {
-          // Phase 2 reverse whip: coil straight up to the apex.
-          tX[1] = bcx + rightX * 0.2 - fwdX * 0.06;
-          tY[1] = Math.max(hy + 0.7, 3.65);
-          tZ[1] = bcz + rightZ * 0.2 - fwdZ * 0.06;
-          tX[2] = bcx + rightX * 0.06 - fwdX * 0.02;
-          tY[2] = Math.max(hy + 1.25, 4.35);
-          tZ[2] = bcz + rightZ * 0.06 - fwdZ * 0.02;
-          tX[3] = bcx;
-          tY[3] = Math.max(hy + 1.5, APEX_Y);
-          tZ[3] = bcz;
-          rate = 34;
+          // Phase 2 reverse whip: quick left-shoulder snatch-up into a high coil.
+          const coil = ease01(p / REVERSE_WHIP_START);
+          tX[1] = bcx - rightX * lerp(0.15, 0.72, coil) - fwdX * 0.18;
+          tY[1] = Math.max(hy + 0.6, lerp(2.2, 3.85, coil));
+          tZ[1] = bcz - rightZ * lerp(0.15, 0.72, coil) - fwdZ * 0.18;
+          tX[2] = bcx - rightX * lerp(0.25, 1.15, coil) - fwdX * 0.35;
+          tY[2] = Math.max(hy + 1.0, lerp(2.8, 4.65, coil));
+          tZ[2] = bcz - rightZ * lerp(0.25, 1.15, coil) - fwdZ * 0.35;
+          tX[3] = bcx - rightX * lerp(0.2, 1.35, coil) - fwdX * 0.55;
+          tY[3] = Math.max(hy + 1.4, lerp(3.4, APEX_Y, coil));
+          tZ[3] = bcz - rightZ * lerp(0.2, 1.35, coil) - fwdZ * 0.55;
+          rate = 28;
         } else {
           // Final downward whip so belt slams the cobblestones right as REVERSE_STRIKE hits!
           direct = true;
@@ -625,18 +626,24 @@ export class BossBelt {
         rate = 16;
       }
     } else if (mode === 'RANDOM_HOLD') {
-      // Coiled high overhead (y ~ 3.4..4.5 m) with tense trembling.
-      const taut = 0.035 * Math.sin(elapsed * 9.0);
-      tX[1] = bcx + rightX * 0.26 - fwdX * 0.12;
-      tY[1] = Math.max(hy + 0.5, 3.45) + taut;
-      tZ[1] = bcz + rightZ * 0.26 - fwdZ * 0.12;
-      tX[2] = bcx + rightX * 0.1 - fwdX * 0.24;
-      tY[2] = Math.max(hy + 1.0, 4.10) + taut;
-      tZ[2] = bcz + rightZ * 0.1 - fwdZ * 0.24;
-      tX[3] = bcx + rightX * 0.16 - fwdX * 0.45;
-      tY[3] = Math.max(hy + 1.3, 4.50) + taut * 1.5;
-      tZ[3] = bcz + rightZ * 0.16 - fwdZ * 0.45;
-      rate = 26;
+      // Heavy weighted overhead arc that progressively draws higher and farther
+      // back with a slow pendulum sway (zero high-frequency buzzing jitter).
+      const draw = ease01(p);
+      const sway = Math.sin(elapsed * 2.2) * (0.14 + 0.08 * draw);
+      const lift = Math.cos(elapsed * 1.9) * 0.06;
+      const pullBack = lerp(0.42, 1.15, draw);
+      const rightArc = lerp(0.32, 0.58, draw) + sway;
+
+      tX[1] = bcx + rightX * (0.28 + sway * 0.4) - fwdX * lerp(0.12, 0.34, draw);
+      tY[1] = Math.max(hy + 0.5, lerp(3.35, 3.92, draw)) + lift * 0.6;
+      tZ[1] = bcz + rightZ * (0.28 + sway * 0.4) - fwdZ * lerp(0.12, 0.34, draw);
+      tX[2] = bcx + rightX * rightArc * 0.65 - fwdX * (pullBack * 0.62);
+      tY[2] = Math.max(hy + 0.95, lerp(3.98, 4.72, draw)) + lift;
+      tZ[2] = bcz + rightZ * rightArc * 0.65 - fwdZ * (pullBack * 0.62);
+      tX[3] = bcx + rightX * rightArc - fwdX * pullBack;
+      tY[3] = Math.max(hy + 1.3, lerp(4.32, 5.1, draw)) + lift * 1.2;
+      tZ[3] = bcz + rightZ * rightArc - fwdZ * pullBack;
+      rate = 14;
     } else if (mode === 'SNAP_TELL') {
       if (p < SNAP_WHIP_START) {
         // Snaps taut to the peak apex straight above the boss's head.
@@ -776,19 +783,7 @@ export class BossBelt {
       }
     }
 
-    // Visible high-frequency trembling tension during RANDOM_HOLD.
-    if (mode === 'RANDOM_HOLD') {
-      const amp = 0.022 + 0.06 * p;
-      cpX[1] += Math.sin(elapsed * 43.0 + 0.4) * amp * 0.8;
-      cpY[1] += Math.cos(elapsed * 37.0 + 1.3) * amp;
-      cpZ[1] += Math.sin(elapsed * 51.0) * amp * 0.7;
-      cpX[2] += Math.sin(elapsed * 47.0 + 2.1) * amp * 1.15;
-      cpY[2] += Math.cos(elapsed * 41.0 + 0.2) * amp * 1.1;
-      cpZ[2] += Math.sin(elapsed * 39.0 + 1.7) * amp * 1.0;
-      cpX[3] += Math.cos(elapsed * 53.0 + 0.9) * amp * 1.5;
-      cpY[3] += Math.sin(elapsed * 45.0 + 2.8) * amp * 1.4;
-      cpZ[3] += Math.cos(elapsed * 49.0 + 1.1) * amp * 1.3;
-    }
+    // Slow heavy breathing arc on control points removed high-frequency buzz.
     this.initialized = true;
 
     // Sample the 3-span Catmull-Rom curve into 28 smooth rings.
@@ -1065,14 +1060,14 @@ export class BossBelt {
     else if (mode === 'RANDOM_HOLD') buckleScale = 1 + 0.05 * p;
     this.buckleGroup.scale.setScalar(buckleScale);
 
-    // Articulated prong trembles with tension and kicks on impact.
+    // Articulated prong pulls back smoothly with stored tension and kicks on impact.
     let prongTarget = 0;
     if (mode === 'RANDOM_HOLD') {
-      prongTarget = 0.035 * Math.sin(elapsed * 47.0);
+      prongTarget = -0.04 - 0.08 * p;
     } else if (mode === 'SNAP_TELL') {
-      prongTarget = -0.1 * Math.sin(p * Math.PI);
+      prongTarget = -0.14 * Math.sin(p * Math.PI);
     } else if (mode === 'STRIKE' || mode === 'REVERSE_STRIKE') {
-      prongTarget = 0.06 * (1 - p);
+      prongTarget = 0.08 * (1 - p);
     }
     const prongK = step > 0 ? 1 - Math.exp(-18 * step) : 0;
     this.prongAngle += (prongTarget - this.prongAngle) * prongK;
@@ -1113,11 +1108,11 @@ export class BossBelt {
       targetIntensity = lerp(0.6, 1.15, progress);
     } else if (mode === 'RANDOM_HOLD') {
       targetHex = BUCKLE_ORANGE;
-      targetIntensity = lerp(0.85, 2.2, progress);
+      targetIntensity = lerp(0.75, 2.35, progress);
       direct = true;
     } else if (mode === 'SNAP_TELL') {
       targetHex = BUCKLE_SNAP;
-      targetIntensity = 3.6;
+      targetIntensity = 4.0;
       direct = true;
     } else if (mode === 'STRIKE' || mode === 'REVERSE_STRIKE') {
       targetHex = BUCKLE_STRIKE;

@@ -1180,6 +1180,9 @@ export class BossMeshRig {
     }
 
     rig.root.position.set(0, 0, 0);
+    rig.root.rotation.set(0, 0, 0);
+
+    let chargeGlow = 0;
 
     if (beltControlled && this.gltfAction) {
       const action = this.gltfAction;
@@ -1196,45 +1199,91 @@ export class BossMeshRig {
       }
 
       if (beltPhase === 'WINDUP') {
+        const k = ease01(progress);
         action.paused = true;
         action.timeScale = 1;
-        action.time = ease01(progress) * 0.3 * safeDuration;
+        action.time = k * 0.25 * safeDuration;
+        rig.root.rotation.x = lerp(0, -0.05, k);
+        rig.root.rotation.y = lerp(0, 0.05, k);
+        rig.root.position.z = lerp(0, -0.06, k);
+        rig.root.position.y = lerp(0, -0.02, k);
+        chargeGlow = 0.12 * k;
       } else if (beltPhase === 'RANDOM_HOLD') {
+        // Heavy Elden Ring-style progressive tension draw (zero buzzing jitter):
+        // smoothly raises arm deeper, braces back, and swells slightly with breath.
+        const draw = ease01(progress);
+        const breathSwell = Math.sin(holdElapsed * 1.9) * 0.005;
         action.paused = true;
         action.timeScale = 1;
-        const tremble = 0.006 + 0.004 * progress;
-        action.time = (0.3 + Math.sin(holdElapsed * 43) * tremble) * safeDuration;
-        const jitterAmp = 0.012 + 0.012 * progress;
-        rig.root.position.x = Math.sin(holdElapsed * 43 + 0.4) * jitterAmp;
-        rig.root.position.z = Math.cos(holdElapsed * 37 + 1.3) * jitterAmp;
+        action.time = (0.25 + draw * 0.1 + breathSwell) * safeDuration;
+        rig.root.rotation.x = lerp(-0.05, -0.11, draw) - breathSwell * 1.4;
+        rig.root.rotation.y = lerp(0.05, 0.1, draw);
+        rig.root.position.z = lerp(-0.06, -0.14, draw);
+        rig.root.position.y = lerp(-0.02, -0.06, draw);
+        chargeGlow = lerp(0.12, 0.52, draw);
       } else if (beltPhase === 'SNAP_TELL') {
         action.paused = true;
         action.timeScale = 1;
         if (progress < 0.58) {
+          // Crisp apex reach-back before the downward whip.
           const coil = ease01(progress / 0.58);
-          action.time = (0.3 + coil * 0.06) * safeDuration;
+          action.time = (0.35 + coil * 0.05) * safeDuration;
+          rig.root.rotation.x = lerp(-0.11, -0.16, coil);
+          rig.root.rotation.y = lerp(0.1, 0.14, coil);
+          rig.root.position.z = lerp(-0.14, -0.19, coil);
+          rig.root.position.y = lerp(-0.06, -0.05, coil);
+          chargeGlow = lerp(0.52, 0.92, coil);
         } else {
-          // Swing arm down during late SNAP_TELL so visual impact lands on frame 1 of STRIKE.
+          // Explosive forward body bow & slam so impact lands on frame 1 of STRIKE.
           const down = ease01((progress - 0.58) / 0.42);
-          action.time = (0.36 + down * 0.22) * safeDuration;
+          action.time = (0.4 + down * 0.18) * safeDuration;
+          rig.root.rotation.x = lerp(-0.16, 0.16, down);
+          rig.root.rotation.y = lerp(0.14, -0.1, down);
+          rig.root.position.z = lerp(-0.19, 0.24, down);
+          rig.root.position.y = lerp(-0.05, -0.1, down);
+          chargeGlow = lerp(0.92, 1.0, down);
         }
       } else if (beltPhase === 'STRIKE' || beltPhase === 'REVERSE_STRIKE') {
         action.paused = false;
         action.timeScale = 2.0;
+        const follow = ease01(progress);
+        const dir = beltPhase === 'REVERSE_STRIKE' ? 1 : -1;
+        rig.root.rotation.x = lerp(0.16, 0.1, follow);
+        rig.root.rotation.y = lerp(dir * 0.1, dir * 0.06, follow);
+        rig.root.position.z = lerp(0.24, 0.18, follow);
+        rig.root.position.y = lerp(-0.1, -0.06, follow);
+        chargeGlow = lerp(0.9, 0.22, follow);
       } else if (beltPhase === 'REVERSE_WINDUP') {
+        // Distinct opposite-shoulder snatch-up before the reverse diagonal slam.
         action.paused = true;
         action.timeScale = 1;
         if (progress < 0.68) {
           const coil = ease01(progress / 0.68);
-          action.time = (0.32 + coil * 0.06) * safeDuration;
+          action.time = lerp(0.5, 0.34, coil) * safeDuration;
+          rig.root.rotation.x = lerp(0.1, -0.14, coil);
+          rig.root.rotation.y = lerp(-0.08, -0.16, coil);
+          rig.root.position.z = lerp(0.18, -0.12, coil);
+          rig.root.position.y = lerp(-0.06, -0.04, coil);
+          chargeGlow = lerp(0.25, 0.88, coil);
         } else {
           const down = ease01((progress - 0.68) / 0.32);
-          action.time = (0.38 + down * 0.20) * safeDuration;
+          action.time = (0.34 + down * 0.24) * safeDuration;
+          rig.root.rotation.x = lerp(-0.14, 0.16, down);
+          rig.root.rotation.y = lerp(-0.16, 0.12, down);
+          rig.root.position.z = lerp(-0.12, 0.24, down);
+          rig.root.position.y = lerp(-0.04, -0.1, down);
+          chargeGlow = lerp(0.88, 1.0, down);
         }
       } else if (beltPhase === 'RECOVERY') {
+        const rec = ease01(progress);
         action.paused = true;
         action.timeScale = 1;
         action.time = clamp(action.time, 0.82 * safeDuration, 0.96 * safeDuration);
+        rig.root.rotation.x = lerp(0.1, 0, rec);
+        rig.root.rotation.y = lerp(-0.06, 0, rec);
+        rig.root.position.z = lerp(0.18, 0, rec);
+        rig.root.position.y = lerp(-0.06, 0, rec);
+        chargeGlow = lerp(0.2, 0, rec);
       } else {
         action.paused = true;
         action.timeScale = 1;
@@ -1244,22 +1293,23 @@ export class BossMeshRig {
     }
 
     rig.mixer.update(step);
-    this.applyGltfMaterials(p2Blend, healFlash);
+    this.applyGltfMaterials(p2Blend, healFlash, chargeGlow);
   }
 
-  private applyGltfMaterials(p2Blend: number, healFlash: number): void {
+  private applyGltfMaterials(p2Blend: number, healFlash: number, chargeGlow = 0): void {
     if (this.gltfMaterials.length === 0) return;
     const p2 = clamp(p2Blend, 0, 1);
     const heal = clamp(healFlash, 0, 1);
-    const tintMix = Math.min(1, p2 * 0.28 + heal * 0.35);
-    const emissiveMix = Math.min(1, p2 * 0.65 + heal * 0.5);
+    const charge = clamp(chargeGlow, 0, 1);
+    const tintMix = Math.min(1, p2 * 0.28 + heal * 0.35 + charge * 0.1);
+    const emissiveMix = Math.min(1, p2 * 0.65 + heal * 0.5 + charge * 0.35);
     for (let i = 0; i < this.gltfMaterials.length; i++) {
       const entry = this.gltfMaterials[i];
       if (!entry) continue;
       entry.material.color.copy(entry.baseColor).lerp(this.gltfCrimsonTint, tintMix);
       entry.material.emissive.copy(entry.baseEmissive).lerp(this.gltfCrimsonEmissive, emissiveMix);
       entry.material.emissiveIntensity =
-        entry.baseEmissiveIntensity + p2 * 0.32 + heal * 2.6;
+        entry.baseEmissiveIntensity + p2 * 0.32 + heal * 2.6 + charge * 0.24;
     }
   }
 
@@ -1695,35 +1745,42 @@ export class BossMeshRig {
           bodyY = -0.06 * k;
           strikeWind = 0.1 * k;
         } else if (beltPhase === 'RANDOM_HOLD') {
-          const amp = 0.02 + 0.014 * progress;
-          const j0 = Math.sin(holdElapsed * 43 + 0.4) * amp;
-          const j1 = Math.cos(holdElapsed * 37 + 1.3) * amp;
-          const j2 = Math.sin(holdElapsed * 51 + 2.2) * amp * 0.7;
-          const j3 = Math.cos(holdElapsed * 33 + 0.8) * amp * 0.6;
-          torsoRx = 0.02 + j0 * 0.7;
-          torsoRy = 0.56 + j1 * 0.6;
-          torsoRz = j2 * 0.5;
-          armRRx = 2.34 + j0 * 1.4;
-          armRRz = 0.46 + j1 * 1.2;
-          elbowRRx = -0.94 + j2 * 1.0;
-          armLRx = -0.8 + j3 * 0.8;
+          const draw = ease01(progress);
+          const swell = Math.sin(holdElapsed * 1.9) * 0.015;
+          torsoRx = lerp(0.02, -0.08, draw) + swell * 0.5;
+          torsoRy = lerp(0.52, 0.64, draw);
+          torsoRz = lerp(0, 0.04, draw);
+          armRRx = lerp(2.28, 2.48, draw) + swell;
+          armRRz = lerp(0.44, 0.52, draw);
+          elbowRRx = lerp(-0.88, -1.06, draw);
+          armLRx = lerp(-0.78, -0.88, draw);
           armLRz = -0.6;
           elbowLRx = -0.48;
           legLRx = -0.18;
           legRRx = 0.14;
-          kneeLRx = 0.16;
-          kneeRRx = 0.2;
-          headRy = -0.28 + j3;
-          headRx = 0.06 + j0 * 0.5;
-          bodyY = -0.07 + j2 * 0.015;
-          strikeWind = 0.12;
+          kneeLRx = lerp(0.16, 0.26, draw);
+          kneeRRx = lerp(0.2, 0.3, draw);
+          headRy = lerp(-0.26, -0.32, draw);
+          headRx = lerp(0.06, 0.02, draw);
+          bodyY = lerp(-0.06, -0.14, draw);
+          strikeWind = 0.12 + 0.06 * draw;
         } else if (beltPhase === 'SNAP_TELL') {
           const k = ease01(progress);
-          torsoRx = 0;
-          torsoRy = 0.58 + 0.04 * k;
-          armRRx = 2.38 + 0.05 * k;
-          armRRz = 0.48;
-          elbowRRx = -1.02 - 0.06 * k;
+          if (progress < 0.58) {
+            const c = ease01(progress / 0.58);
+            torsoRx = lerp(-0.08, -0.14, c);
+            torsoRy = lerp(0.64, 0.7, c);
+            armRRx = lerp(2.48, 2.58, c);
+            armRRz = 0.52;
+            elbowRRx = lerp(-1.06, -1.16, c);
+          } else {
+            const d = ease01((progress - 0.58) / 0.42);
+            torsoRx = lerp(-0.14, 0.58, d);
+            torsoRy = lerp(0.7, -0.58, d);
+            armRRx = lerp(2.58, -1.0, d);
+            armRRz = lerp(0.52, -0.42, d);
+            elbowRRx = lerp(-1.16, -0.18, d);
+          }
           armLRx = -0.82;
           armLRz = -0.62;
           elbowLRx = -0.45;
@@ -1731,10 +1788,10 @@ export class BossMeshRig {
           legRRx = 0.16;
           kneeLRx = 0.18;
           kneeRRx = 0.22;
-          headRy = -0.3;
+          headRy = lerp(-0.32, 0.18, k);
           headRx = 0.03;
           bodyY = -0.08;
-          strikeWind = 0.15;
+          strikeWind = 0.15 + 0.2 * k;
         } else if (beltPhase === 'STRIKE') {
           const e = ease01(progress);
           torsoRx = lerp(0.02, 0.62, e);
