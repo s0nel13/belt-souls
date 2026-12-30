@@ -263,7 +263,6 @@ export class Player {
   private readonly scratchDesired: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly scratchResolved: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly v3Base = new THREE.Vector3();
-  private readonly v3Tip = new THREE.Vector3();
 
   constructor(
     materials: MaterialLibrary,
@@ -310,6 +309,7 @@ export class Player {
 
     this.trail = new RibbonTrail(WEAPON_CONFIGS[this.weaponId].trailColorHex);
     this.trail.setActive(false);
+    this.trail.mesh.visible = false;
   }
 
   // ---------------------------------------------------------------------------
@@ -497,10 +497,6 @@ export class Player {
     const step = clampDelta(dt);
     input.update(step);
 
-    if (this.trail.mesh.parent === null && this.group.parent !== null) {
-      this.group.parent.add(this.trail.mesh);
-    }
-
     const swapRequest = input.consumeWeaponSwap();
     if (swapRequest) {
       this.swapWeapon(swapRequest);
@@ -554,7 +550,6 @@ export class Player {
     let walkingForSteps = false;
     let speedVisual = 0;
     let sprintingNow = false;
-    let sampleTrail = false;
     const stateAtStart = this.state;
 
     switch (this.state) {
@@ -678,8 +673,7 @@ export class Player {
           snap.origin.y = this.position.y;
           snap.origin.z = this.position.z;
           snap.yaw = this.yaw;
-          this.trail.setActive(true);
-          sampleTrail = true;
+          this.trail.setActive(false);
         } else {
           this.attackHasActive = false;
           this.trail.setActive(false);
@@ -707,7 +701,6 @@ export class Player {
                 stateAtStart,
               );
               if (started) {
-                sampleTrail = false;
                 break;
               }
             }
@@ -730,7 +723,6 @@ export class Player {
                 stateAtStart,
               );
               if (started) {
-                sampleTrail = false;
                 break;
               }
             }
@@ -865,21 +857,12 @@ export class Player {
     this.updateBloodTint(step);
     this.updateGroupTransform();
     this.group.updateMatrixWorld(true);
-
-    if (sampleTrail) {
-      const baseAnchor =
-        this.weaponId === 'sword' ? this.swordBaseAnchor : this.hammerBaseAnchor;
-      const tipAnchor = this.weaponId === 'sword' ? this.swordTipAnchor : this.hammerTipAnchor;
-      baseAnchor.getWorldPosition(this.v3Base);
-      tipAnchor.getWorldPosition(this.v3Tip);
-      this.trail.pushSample(this.v3Base, this.v3Tip);
-    }
+    this.trail.setActive(false);
     this.trail.update(step);
   }
 
   addTo(scene: THREE.Scene): void {
     scene.add(this.group);
-    scene.add(this.trail.mesh);
   }
 
   /**
