@@ -113,6 +113,10 @@ export class BossMeshRig {
   private gltfSpine02: THREE.Object3D | null = null;
   private gltfLeftArm: THREE.Object3D | null = null;
   private gltfLeftForeArm: THREE.Object3D | null = null;
+  private readonly savedSpine02Quat = new THREE.Quaternion();
+  private readonly savedLeftArmQuat = new THREE.Quaternion();
+  private readonly savedLeftForeArmQuat = new THREE.Quaternion();
+  private hasSavedCleaverPose = false;
   private readonly scratchScale = new THREE.Vector3();
   private readonly vAxisWorld = new THREE.Vector3();
   private readonly qRoot = new THREE.Quaternion();
@@ -251,9 +255,10 @@ export class BossMeshRig {
     }
     this.leftCleaverGroup.removeFromParent();
     swordSocket.add(this.leftCleaverGroup);
-    // LeftHand bone +Y runs along arm/fingers; rotating +PI/2 around X aims blade forward (+Z).
+    // LeftHand bone +Y runs along arm/fingers; rotating +0.25*PI around X angles blade
+    // naturally forward-down (avoids sticking out horizontally like a stiff board during belt hold).
     this.leftCleaverGroup.position.set(0, 0.14, 0.04);
-    this.leftCleaverGroup.rotation.set(Math.PI * 0.5, 0.12, 0.08);
+    this.leftCleaverGroup.rotation.set(Math.PI * 0.25, 0.1, 0.06);
     this.group.updateMatrixWorld(true);
     if (swordSocket.parent) {
       this.scratchScale.setFromMatrixScale(swordSocket.parent.matrixWorld);
@@ -1274,6 +1279,7 @@ export class BossMeshRig {
     this.gltfSpine02 = null;
     this.gltfLeftArm = null;
     this.gltfLeftForeArm = null;
+    this.hasSavedCleaverPose = false;
     this.gltfBeltPhase = 'NONE';
     this.gltfFlashTargets.length = 0;
     this.gltfMaterials.length = 0;
@@ -1499,6 +1505,15 @@ export class BossMeshRig {
       this.gltfBeltPhase = 'NONE';
     }
 
+    // Restore pre-override quaternions BEFORE mixer.update() so Three.js PropertyMixer's
+    // buffer-equality optimization never causes procedural deltas to accumulate at 120 FPS!
+    if (this.hasSavedCleaverPose) {
+      if (this.gltfSpine02) this.gltfSpine02.quaternion.copy(this.savedSpine02Quat);
+      if (this.gltfLeftArm) this.gltfLeftArm.quaternion.copy(this.savedLeftArmQuat);
+      if (this.gltfLeftForeArm) this.gltfLeftForeArm.quaternion.copy(this.savedLeftForeArmQuat);
+      this.hasSavedCleaverPose = false;
+    }
+
     rig.mixer.update(step);
     // Apply exact model-space sweeping sword slashes on the LeftHand executioner cleaver.
     if (
@@ -1507,6 +1522,10 @@ export class BossMeshRig {
         activeAttack === 'DOUBLE_SLASH' ||
         activeAttack === 'CLEAVER_FINISHER')
     ) {
+      if (this.gltfSpine02) this.savedSpine02Quat.copy(this.gltfSpine02.quaternion);
+      if (this.gltfLeftArm) this.savedLeftArmQuat.copy(this.gltfLeftArm.quaternion);
+      if (this.gltfLeftForeArm) this.savedLeftForeArmQuat.copy(this.gltfLeftForeArm.quaternion);
+      this.hasSavedCleaverPose = true;
       this.applyCleaverSlashPose(rig.root, activeAttack, progress);
     }
     this.applyGltfMaterials(p2Blend, healFlash, chargeGlow);
