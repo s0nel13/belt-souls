@@ -257,8 +257,6 @@ export class BossBelt {
   private readonly scratchPos = new THREE.Vector3();
   private readonly scratchScale = new THREE.Vector3();
   private readonly scratchMatrix = new THREE.Matrix4();
-  private readonly trailBase = new THREE.Vector3();
-  private readonly trailTip = new THREE.Vector3();
   private readonly targetColorScratch = new THREE.Color();
   private readonly baseColorScratch = new THREE.Color(BUCKLE_BASE_COLOR);
 
@@ -357,7 +355,8 @@ export class BossBelt {
     this.scratchMatrix.identity();
 
     this.trail = new RibbonTrail(TRAIL_COLOR);
-    this.group.add(this.trail.mesh);
+    this.trail.setActive(false);
+    this.trail.mesh.visible = false;
   }
 
   private buildStrapUvAttribute(): THREE.BufferAttribute {
@@ -552,7 +551,6 @@ export class BossBelt {
 
     let direct = false;
     let rate = 0;
-    let whipDownActive = false;
 
     if (mode === 'IDLE') {
       const sway = Math.sin(elapsed * 1.25) * 0.07;
@@ -591,7 +589,6 @@ export class BossBelt {
         } else {
           // Final downward whip so belt slams the cobblestones right as REVERSE_STRIKE hits!
           direct = true;
-          whipDownActive = true;
           const q = clamp((p - REVERSE_WHIP_START) / (1 - REVERSE_WHIP_START), 0, 1);
           const impactDX = fwdX * 7.8 + rightX * 1.2;
           const impactDZ = fwdZ * 7.8 + rightZ * 1.2;
@@ -661,7 +658,6 @@ export class BossBelt {
         // Accelerates straight down from apex onto cobblestones so ground impact
         // lands at the exact start of STRIKE (no visual lag behind damage).
         direct = true;
-        whipDownActive = true;
         const q = clamp((p - SNAP_WHIP_START) / (1 - SNAP_WHIP_START), 0, 1);
         const impactDX = fwdX * 7.0 - rightX * 1.2;
         const impactDZ = fwdZ * 7.0 - rightZ * 1.2;
@@ -1075,19 +1071,8 @@ export class BossBelt {
 
     this.updateBuckleGlow(step, mode, p, elapsed, flash);
 
-    // Crimson-fire ribbon trail while the belt is whipping down or actively striking.
-    const trailActive =
-      whipDownActive ||
-      mode === 'STRIKE' ||
-      mode === 'REVERSE_STRIKE' ||
-      mode === 'LUNGE' ||
-      mode === 'SWIPE';
-    this.trail.setActive(trailActive);
-    if (trailActive && step > 0) {
-      this.trailBase.set(this.ringX[0], this.ringY[0], this.ringZ[0]);
-      this.trailTip.set(tipX, tipY, tipZ);
-      this.trail.pushSample(this.trailBase, this.trailTip);
-    }
+    // Procedural red ribbon trail disabled for grounded Souls realism.
+    this.trail.setActive(false);
     this.trail.update(step);
     this.lastMode = mode;
   }
