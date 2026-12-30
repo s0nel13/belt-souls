@@ -39,7 +39,6 @@ interface GltfMaterialState {
 
 const TWO_PI = Math.PI * 2;
 const HALF_PI = Math.PI / 2;
-const HIT_FLASH_SEC = 0.11;
 const GLTF_FADE_SEC = 0.14;
 
 const EYE_BASE_HEX = 0xff3b22;
@@ -165,8 +164,7 @@ export class BossMeshRig {
   }
 
   triggerHitFlash(): void {
-    this.flashTimer = HIT_FLASH_SEC;
-    if (!this.flashActive) this.setFlashActive(true);
+    // Keep boss PBR shading intact on impact (removed white emissive hit-flash).
   }
 
   clearHitFlash(): void {

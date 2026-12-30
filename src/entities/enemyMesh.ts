@@ -20,7 +20,6 @@ import {
 const TWO_PI = Math.PI * 2;
 const HALF_PI = Math.PI / 2;
 const BASE_HEIGHT = 1.9;
-const HIT_FLASH_SEC = 0.11;
 const GLTF_FADE_SEC = 0.14;
 const GLTF_SHIELD_HEIGHT = 1.05;
 
@@ -190,8 +189,7 @@ export class EnemyMeshRig {
   }
 
   triggerHitFlash(): void {
-    this.flashTimer = HIT_FLASH_SEC;
-    if (!this.flashActive) this.setFlashActive(true);
+    // Keep enemy PBR shading intact on impact (removed white emissive hit-flash).
   }
 
   clearHitFlash(): void {
