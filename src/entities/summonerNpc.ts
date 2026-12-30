@@ -18,7 +18,6 @@ import { SUMMONER_POS, SUMMONER_RITUAL_SEC } from '../combat/summoner';
  */
 
 const HAIR_BASE_HEX = 0x634f37;
-const HAIR_DARK_HEX = 0x4b3b29;
 const SKIN_SIDE_HEX = 0xc69a88; // exact sRGB match to Nano Banana neck & side margins
 const BASE_FACING_YAW = 1.05; // seated left of the fog gate, angled toward player
 const GLTF_SEATED_HEIGHT = 1.78;
@@ -107,10 +106,10 @@ export class SummonerNpc {
       map: faceTexture ?? undefined,
       emissive: faceTexture ? 0xffffff : 0x000000,
       emissiveMap: faceTexture ?? undefined,
-      emissiveIntensity: faceTexture ? 0.28 : 0,
-      roughness: 0.74,
+      emissiveIntensity: faceTexture ? 0.22 : 0,
+      roughness: 0.76,
       metalness: 0.02,
-      envMapIntensity: 0.24,
+      envMapIntensity: 0.22,
     });
     this.ownedMaterials.push(this.faceMaterial);
 
@@ -118,28 +117,35 @@ export class SummonerNpc {
       name: 'SummonerSkin',
       color: SKIN_SIDE_HEX,
       emissive: SKIN_SIDE_HEX,
-      emissiveIntensity: 0.16,
-      roughness: 0.76,
+      emissiveIntensity: 0.12,
+      roughness: 0.78,
       metalness: 0.02,
-      envMapIntensity: 0.24,
+      envMapIntensity: 0.22,
     });
     const hairMat = new THREE.MeshStandardMaterial({
       name: 'SummonerHair',
-      color: hairTexture ? 0xffffff : HAIR_BASE_HEX,
+      color: hairTexture ? 0xc8b295 : HAIR_BASE_HEX,
       map: hairTexture ?? undefined,
       normalMap: hairNormalTexture ?? undefined,
-      normalScale: new THREE.Vector2(0.85, 0.85),
-      emissive: HAIR_DARK_HEX,
-      emissiveIntensity: 0.09,
-      roughness: 0.8,
-      metalness: 0.03,
-      envMapIntensity: 0.3,
+      normalScale: new THREE.Vector2(1.0, 1.0),
+      emissive: 0x2c2217,
+      emissiveIntensity: 0.04,
+      roughness: 0.84,
+      metalness: 0.02,
+      envMapIntensity: 0.24,
       side: THREE.DoubleSide,
     });
-    this.ownedMaterials.push(skinMat, hairMat);
+    const gorgetMat = new THREE.MeshStandardMaterial({
+      name: 'SummonerDarkGorget',
+      color: 0x16171a,
+      roughness: 0.88,
+      metalness: 0.12,
+      envMapIntensity: 0.22,
+    });
+    this.ownedMaterials.push(skinMat, hairMat, gorgetMat);
 
     // Build cleanly proportioned 3D head (mounted on procedural rig OR GLTF mixamorig:Head).
-    this.buildDetailedHead(skinMat, hairMat, materials.cloakCharcoal);
+    this.buildDetailedHead(skinMat, hairMat, gorgetMat);
 
     // Build procedural body fallback (hidden when paladin_knight.glb is attached).
     this.proceduralRoot.name = 'SummonerProceduralFallback';
@@ -151,43 +157,35 @@ export class SummonerNpc {
   private buildDetailedHead(
     skinMat: THREE.Material,
     hairMat: THREE.Material,
-    collarMat: THREE.Material,
+    gorgetMat: THREE.Material,
   ): void {
     this.headGroup.name = 'SummonerDetailedHead';
 
-    // Continuous neck overlapping deeply down into the armor gorget (zero black gap).
-    const neckGeo = new THREE.CylinderGeometry(0.062, 0.084, 0.2, 16);
-    this.addMesh(this.headGroup, neckGeo, skinMat, 'summonerNeck', 0, -0.04, 0);
+    // Continuous neck extending cleanly from chin down inside the armor collar.
+    const neckGeo = new THREE.CylinderGeometry(0.068, 0.088, 0.18, 16);
+    this.addMesh(this.headGroup, neckGeo, skinMat, 'summonerNeck', 0, -0.02, 0.012);
 
-    // Cloth gorget ring sealing the transition between neck and dark knight chestplate.
-    const collarGeo = new THREE.TorusGeometry(0.095, 0.025, 10, 20);
-    const collar = this.addMesh(
-      this.headGroup,
-      collarGeo,
-      collarMat,
-      'summonerCollarRing',
-      0,
-      -0.095,
-      -0.005,
-    );
-    collar.rotation.x = Math.PI * 0.5;
+    // Tight dark matte neck cowl hiding the jagged black collar stump under the chin
+    // (blends seamlessly with the dark knight armor instead of a floating blue-grey ring).
+    const cowlGeo = new THREE.CylinderGeometry(0.082, 0.104, 0.1, 16);
+    const cowl = this.addMesh(this.headGroup, cowlGeo, gorgetMat, 'summonerNeckCowl', 0, -0.068, 0.008);
+    cowl.scale.set(1.0, 1.0, 1.06);
 
     // Solid inner skin core visible only from extreme low under-chin angles.
-    const coreGeo = new THREE.SphereGeometry(0.124, 18, 14);
+    const coreGeo = new THREE.SphereGeometry(0.123, 18, 14);
     const core = this.addMesh(this.headGroup, coreGeo, skinMat, 'summonerHeadCore', 0, 0.12, 0);
-    core.scale.set(0.9, 1.08, 0.96);
+    core.scale.set(0.88, 1.06, 1.03);
 
     // Front + side head hemisphere carrying the full unwrapped Nano Banana portrait
     // (real hair bangs, eyes, nose, lips, ears, and seamless skin margins).
-    // phiStart/phiLength wrap ±88° around +Z; thetaStart/thetaLength keep hair at crown & chin at base.
     const faceSphereGeo = new THREE.SphereGeometry(
       0.128,
       32,
       24,
       Math.PI * 0.5 - 1.54,
       3.08,
-      0.1,
-      2.74,
+      0.06,
+      2.68,
     );
     const faceMesh = this.addMesh(
       this.headGroup,
@@ -198,17 +196,17 @@ export class SummonerNpc {
       0.12,
       0,
     );
-    faceMesh.scale.set(0.9, 1.08, 0.96);
+    faceMesh.scale.set(0.88, 1.06, 1.04);
     faceMesh.castShadow = false;
 
-    // Smooth rear-of-head hair dome hugging right behind the ears (±62°) so no bare
+    // Smooth rear-of-head hair dome hugging right behind the ears so no bare
     // vertical skin seam separates the Nano Banana face bangs from the back hair.
     const backHairGeo = new THREE.SphereGeometry(
       0.13,
       28,
       20,
-      Math.PI * 0.5 + 1.08,
-      Math.PI * 2 - 2.16,
+      Math.PI * 0.5 + 1.14,
+      Math.PI * 2 - 2.28,
       0,
       2.46,
     );
@@ -218,23 +216,23 @@ export class SummonerNpc {
       hairMat,
       'summonerHairBackDome',
       0,
-      0.123,
-      -0.004,
+      0.122,
+      -0.01,
     );
-    backHair.scale.set(0.905, 1.085, 0.975);
+    backHair.scale.set(0.89, 1.07, 1.04);
 
     // Subtle top-back crown cap sealing the very top pole without stepping over the bangs.
-    const crownCapGeo = new THREE.SphereGeometry(0.129, 24, 14, 0, Math.PI * 2, 0, 0.56);
+    const crownCapGeo = new THREE.SphereGeometry(0.129, 24, 14, 0, Math.PI * 2, 0, 0.54);
     const crownCap = this.addMesh(
       this.headGroup,
       crownCapGeo,
       hairMat,
       'summonerHairCrownCap',
       0,
-      0.124,
-      -0.012,
+      0.123,
+      -0.015,
     );
-    crownCap.scale.set(0.905, 1.08, 0.965);
+    crownCap.scale.set(0.89, 1.06, 1.03);
   }
 
   private buildProceduralBody(materials: MaterialLibrary, skinMat: THREE.Material): void {
@@ -335,7 +333,7 @@ export class SummonerNpc {
     }
     this.headGroup.removeFromParent();
     headSocket.add(this.headGroup);
-    this.headGroup.position.set(0, 0.005, 0.01);
+    this.headGroup.position.set(0, 0.018, 0.022);
     this.headGroup.rotation.set(0, 0, 0);
     this.group.updateMatrixWorld(true);
     if (headSocket.parent) {
@@ -382,7 +380,7 @@ export class SummonerNpc {
     this.faceMaterial.map = texture;
     this.faceMaterial.emissive.setHex(0xffffff);
     this.faceMaterial.emissiveMap = texture;
-    this.faceMaterial.emissiveIntensity = 0.28;
+    this.faceMaterial.emissiveIntensity = 0.22;
     this.faceMaterial.transparent = false;
     this.faceMaterial.alphaTest = 0;
     this.faceMaterial.depthWrite = true;
@@ -497,7 +495,7 @@ export class SummonerNpc {
 
     if (this.gltfHeadSocket) {
       this.headGroup.rotation.y = this.headYaw;
-      this.headGroup.rotation.x = -0.05 + breath * 0.6;
+      this.headGroup.rotation.x = 0.05 + breath * 0.6;
     }
   }
 
