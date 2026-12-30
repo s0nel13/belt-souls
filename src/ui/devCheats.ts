@@ -13,6 +13,7 @@ export interface DevCheatState {
   godMode: boolean;
   infiniteStamina: boolean;
   oneShotMode: boolean;
+  bypassFogLock: boolean;
 }
 
 export interface DevCheatCallbacks {
@@ -23,6 +24,7 @@ export interface DevCheatCallbacks {
   readonly onTeleportToFog: () => void;
   readonly onBossPhase2: () => void;
   readonly onKillMobs: () => void;
+  readonly onToggleBypassFogLock: () => void;
 }
 
 export function createDefaultDevCheatState(): DevCheatState {
@@ -30,6 +32,7 @@ export function createDefaultDevCheatState(): DevCheatState {
     godMode: false,
     infiniteStamina: false,
     oneShotMode: false,
+    bypassFogLock: false,
   };
 }
 
@@ -38,6 +41,7 @@ export class DevCheatsPanel {
   private readonly godBtn: HTMLButtonElement;
   private readonly stamBtn: HTMLButtonElement;
   private readonly dmgBtn: HTMLButtonElement;
+  private readonly fogBypassBtn: HTMLButtonElement;
   private readonly callbacks: DevCheatCallbacks;
   private readonly abort = new AbortController();
 
@@ -48,7 +52,7 @@ export class DevCheatsPanel {
 
     const header = document.createElement('div');
     header.className = 'souls-debug__dev-title';
-    header.textContent = 'DEV-ИНСТРУМЕНТЫ (Esc — курсор, или F2–F9)';
+    header.textContent = 'DEV-ИНСТРУМЕНТЫ (Esc — курсор, или F2–F10)';
 
     const grid = document.createElement('div');
     grid.className = 'souls-debug__dev-grid';
@@ -58,6 +62,9 @@ export class DevCheatsPanel {
       callbacks.onToggleInfiniteStamina(),
     );
     this.dmgBtn = this.makeButton('[F4] 10x урон: ВЫКЛ', () => callbacks.onToggleOneShot());
+    this.fogBypassBtn = this.makeButton('[F10] Обход тумана: ВЫКЛ', () =>
+      callbacks.onToggleBypassFogLock(),
+    );
     const healBtn = this.makeButton('[F6] Полный хил + фляги', () => callbacks.onFullHeal());
     const tpBtn = this.makeButton('[F7] ТП к туману', () => callbacks.onTeleportToFog());
     const phase2Btn = this.makeButton('[F8] Босс → Фаза II', () => callbacks.onBossPhase2());
@@ -71,6 +78,7 @@ export class DevCheatsPanel {
       tpBtn,
       phase2Btn,
       killMobsBtn,
+      this.fogBypassBtn,
     );
     this.root.append(header, grid);
     parent.appendChild(this.root);
@@ -97,6 +105,7 @@ export class DevCheatsPanel {
     this.updateToggleButton(this.godBtn, '[F2] Бессмертие', state.godMode);
     this.updateToggleButton(this.stamBtn, '[F3] Беск. стамина', state.infiniteStamina);
     this.updateToggleButton(this.dmgBtn, '[F4] 10x урон', state.oneShotMode);
+    this.updateToggleButton(this.fogBypassBtn, '[F10] Обход тумана', state.bypassFogLock);
   }
 
   private updateToggleButton(btn: HTMLButtonElement, prefix: string, active: boolean): void {
@@ -138,6 +147,10 @@ export class DevCheatsPanel {
       case 'F9':
         event.preventDefault();
         this.callbacks.onKillMobs();
+        return true;
+      case 'F10':
+        event.preventDefault();
+        this.callbacks.onToggleBypassFogLock();
         return true;
       default:
         return false;

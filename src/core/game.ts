@@ -11,6 +11,7 @@ import {
 import type {
   BossTelemetry,
   GamePhase,
+  InteractableKind,
   InteractPrompt,
   LockOnScreen,
   PlayerActionState,
@@ -23,6 +24,16 @@ import { InputManager } from './input';
 import { ThirdPersonCamera } from './camera';
 import type { CameraClampFn, LockOnTarget } from './camera';
 import { isTargetInAttackArc } from '../combat/weapons';
+import {
+  canEnterBossFogGate,
+  consumeRespawnSkipHint,
+  createBossGateProgression,
+  getFogGatePromptLabel,
+  onBossFogGateEntered,
+  onPlayerDiedToBoss,
+  onRoadMobKilled,
+  type BossGateProgressionState,
+} from '../combat/progression';
 import { LocalAttackQueue } from '../combat/attackQueue';
 import type { AttackQueueCandidate } from '../combat/attackQueue';
 import { SceneRenderer } from '../graphics/renderer';
@@ -195,6 +206,7 @@ interface MutableHudSnapshot {
   bossMaxHp: number;
   bossPhase: 1 | 2;
   gamePhase: GamePhase;
+  hintMessageRu: string | null;
 }
 
 interface MutableDebugSnapshot {
@@ -254,7 +266,11 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
     mouseSensitivity: 1,
   };
   private readonly devCheats: DevCheatState = createDefaultDevCheatState();
+  private readonly progression: BossGateProgressionState = createBossGateProgression();
   private devAttackIdSeq = 900_000;
+
+  private hintMessageRu: string | null = null;
+  private hintRemainingSec = 0;
 
   private gamePhase: GamePhase = 'TITLE';
   private souls = 0;
@@ -283,6 +299,10 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
   private readonly scratchPosA: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly scratchPosB: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly scratchDirA: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly scratchFogPrompt: { kind: InteractableKind; labelRu: string } = {
+    kind: 'fog_gate',
+    labelRu: '',
+  };
 
   private readonly scratchDamagePayload: MutableDamagePayload = {
     amount: 0,
@@ -313,6 +333,7 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
     bossMaxHp: BOSS_CONSTANTS.MAX_HP,
     bossPhase: 1,
     gamePhase: 'TITLE',
+    hintMessageRu: null,
   };
 
   private readonly debugSnapshot: MutableDebugSnapshot;
@@ -454,6 +475,7 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
             onTeleportToFog: () => this.devTeleportToFog(),
             onBossPhase2: () => this.devForceBossPhase2(),
             onKillMobs: () => this.devKillAllMobs(),
+            onToggleBypassFogLock: () => this.toggleDevBypassFogLock(),
           }
         : undefined,
     );
@@ -591,6 +613,9 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
     this.sound.unlock();
     this.sound.startAmbient();
     this.setGamePhase('PLAYING');
+    if (consumeRespawnSkipHint(this.progression)) {
+      this.showHint('Врата к боссу уже открыты — стражей можно пробежать, не убивая повторно', 6.5);
+    }
     this.input.requestPointerLock();
   }
 
@@ -667,6 +692,29 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
     if (!DEV_CHEATS_ENABLED) return;
     this.devCheats.oneShotMode = !this.devCheats.oneShotMode;
     this.debugOverlay.syncDevCheats(this.devCheats);
+  }
+
+  private toggleDevBypassFogLock(): void {
+    if (!DEV_CHEATS_ENABLED) return;
+    this.devCheats.bypassFogLock = !this.devCheats.bypassFogLock;
+    this.debugOverlay.syncDevCheats(this.devCheats);
+  }
+
+  private isFogLockBypassed(): boolean {
+    return DEV_CHEATS_ENABLED && this.devCheats.bypassFogLock;
+  }
+
+  private getAliveRoadMobCount(): number {
+    let alive = 0;
+    for (let i = 0; i < this.enemies.length; i++) {
+      if (this.enemies[i]?.isAlive()) alive += 1;
+    }
+    return alive;
+  }
+
+  private showHint(messageRu: string, durationSec = 5.5): void {
+    this.hintMessageRu = messageRu;
+    this.hintRemainingSec = durationSec;
   }
 
   private devFullHeal(): void {
@@ -855,6 +903,15 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
     this.eventUnsubscribers.push(
       this.events.on('ENEMY_KILLED', (payload) => {
         this.souls += Math.max(0, Math.round(finiteOr(payload.soulsAwarded, 0)));
+        const progress = onRoadMobKilled(this.progression, this.getAliveRoadMobCount());
+        if (progress.justUnlockedFirstClear) {
+          this.showHint('Все стражи повержены — туманные врата к Надзирателю открыты', 5.0);
+        } else if (progress.showSkipMobsHint) {
+          this.showHint(
+            'Врата к боссу уже открыты — стражей можно пробежать, не убивая повторно',
+            6.5,
+          );
+        }
       }),
     );
 
@@ -873,6 +930,12 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
     this.eventUnsubscribers.push(
       this.events.on('PLAYER_DIED', () => {
         if (this.pendingBanner !== null) return;
+        if (
+          this.boss.isActive() ||
+          isInsideBossArena(this.player.position, this.level.colliders.arena)
+        ) {
+          onPlayerDiedToBoss(this.progression);
+        }
         this.camera.addTrauma(0.4);
         this.pendingBanner = { phase: 'YOU_DIED', remainingSec: 0.45 };
         this.input.exitPointerLock();
@@ -992,6 +1055,13 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
   }
 
   private simulatePlaying(dt: number): void {
+    if (this.hintRemainingSec > 0) {
+      this.hintRemainingSec = Math.max(0, this.hintRemainingSec - dt);
+      if (this.hintRemainingSec <= 0) {
+        this.hintMessageRu = null;
+      }
+    }
+
     if (this.pendingBanner !== null) {
       this.pendingBanner.remainingSec -= dt;
       if (this.pendingBanner.remainingSec <= 0) {
@@ -1255,6 +1325,14 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
       }
       case 'fog_gate': {
         if (this.level.isFogGateSealed() || this.fogTransition !== null) break;
+        const alive = this.getAliveRoadMobCount();
+        if (!canEnterBossFogGate(this.progression, alive, this.isFogLockBypassed())) {
+          this.showHint(
+            `Туман запечатан — сначала убейте всех стражей на дороге (осталось: ${alive})`,
+            3.6,
+          );
+          break;
+        }
         this.startFogTransition();
         break;
       }
@@ -1320,6 +1398,11 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
       this.fogTransition = null;
       this.player.stepCinematicWalk(0, 0);
       this.input.reset();
+      onBossFogGateEntered(
+        this.progression,
+        this.getAliveRoadMobCount(),
+        this.isFogLockBypassed(),
+      );
       enterFogGate(this);
       // Boss waits briefly after the player steps out of the fog before attacking.
       this.boss.startIntroWait(2.4);
@@ -1344,10 +1427,21 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
       this.gamePhase === 'PLAYING'
         ? this.camera.getLockOnScreen(this.viewportWidth, this.viewportHeight)
         : null;
-    snap.interactPrompt =
+    const rawPrompt =
       this.gamePhase === 'PLAYING' && this.fogTransition === null && this.pendingBanner === null
         ? this.level.getInteractPrompt(this.player.position)
         : null;
+    if (rawPrompt?.kind === 'fog_gate') {
+      this.scratchFogPrompt.labelRu = getFogGatePromptLabel(
+        this.progression,
+        this.getAliveRoadMobCount(),
+        this.isFogLockBypassed(),
+      );
+      snap.interactPrompt = this.scratchFogPrompt;
+    } else {
+      snap.interactPrompt = rawPrompt;
+    }
+    snap.hintMessageRu = this.hintRemainingSec > 0 ? this.hintMessageRu : null;
 
     const telemetry = this.boss.getTelemetry();
     snap.bossVisible = telemetry.state !== 'DORMANT';

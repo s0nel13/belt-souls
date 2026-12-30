@@ -287,6 +287,36 @@
   gap: clamp(10px, 1.6vh, 16px);
 }
 
+.souls-hint {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--souls-safe-bottom) + clamp(118px, 17vh, 172px));
+  transform: translateX(-50%);
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 10px 24px;
+  text-align: center;
+  font-family: var(--souls-serif);
+  font-size: clamp(12.5px, 1.1vw, 14.5px);
+  line-height: 1.38;
+  letter-spacing: 0.045em;
+  color: #f0e4c8;
+  text-shadow: 0 1px 4px #000;
+  background: linear-gradient(
+    180deg,
+    rgba(18, 15, 11, 0.88),
+    rgba(7, 8, 11, 0.9)
+  );
+  border: 1px solid rgba(201, 164, 92, 0.42);
+  border-left-color: rgba(201, 164, 92, 0.2);
+  border-right-color: rgba(201, 164, 92, 0.2);
+  box-shadow:
+    0 10px 30px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 233, 190, 0.08),
+    inset 0 0 18px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  animation: soulsHintIn 260ms ease-out both;
+}
+
 .interact-prompt {
   display: flex;
   align-items: center;
@@ -324,6 +354,24 @@
 .interact-prompt__text {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.interact-prompt.is-locked {
+  border-top-color: rgba(158, 31, 36, 0.55);
+  border-bottom-color: rgba(158, 31, 36, 0.55);
+  background: linear-gradient(
+    90deg,
+    rgba(10, 4, 5, 0) 0%,
+    rgba(26, 9, 11, 0.88) 16%,
+    rgba(26, 9, 11, 0.88) 84%,
+    rgba(10, 4, 5, 0) 100%
+  );
+  color: #e3b7ae;
+}
+
+.interact-prompt.is-locked .interact-prompt__text {
+  color: #e3b7ae;
+  text-shadow: 0 1px 4px #000, 0 0 12px rgba(158, 31, 36, 0.35);
 }
 
 .boss-bar {
@@ -1116,6 +1164,17 @@
   }
 }
 
+@keyframes soulsHintIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
 @keyframes soulsLockPulse {
   0%,
   100% {
@@ -1181,6 +1240,7 @@
 @media (prefers-reduced-motion: reduce) {
   .overlay,
   .banner,
+  .souls-hint,
   .lock-on__ring {
     animation: none !important;
   }

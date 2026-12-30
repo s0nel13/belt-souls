@@ -53,7 +53,9 @@ export class SoulsHud {
   private readonly estusLabel: HTMLSpanElement;
   private readonly soulsValue: HTMLSpanElement;
   private readonly interactPrompt: HTMLDivElement;
+  private readonly interactKey: HTMLSpanElement;
   private readonly interactLabel: HTMLSpanElement;
+  private readonly hintToast: HTMLDivElement;
   private readonly bossBar: HTMLDivElement;
   private readonly bossName: HTMLSpanElement;
   private readonly bossPhase: HTMLSpanElement;
@@ -79,6 +81,9 @@ export class SoulsHud {
   private lastSoulsText = '';
   private lastPromptText = '';
   private promptVisible = false;
+  private promptLocked = false;
+  private lastHintText = '';
+  private hintVisible = false;
   private bossVisible = false;
   private bossPhaseTwo = false;
   private lastBossName = '';
@@ -139,9 +144,9 @@ export class SoulsHud {
 
     this.interactPrompt = createDiv('interact-prompt');
     this.interactPrompt.hidden = true;
-    const interactKey = createSpan('interact-prompt__key', '[E]');
+    this.interactKey = createSpan('interact-prompt__key', '[E]');
     this.interactLabel = createSpan('interact-prompt__text', '');
-    this.interactPrompt.append(interactKey, this.interactLabel);
+    this.interactPrompt.append(this.interactKey, this.interactLabel);
 
     this.bossBar = createDiv('boss-bar');
     this.bossBar.hidden = true;
@@ -160,6 +165,14 @@ export class SoulsHud {
     bottom.append(this.interactPrompt, this.bossBar);
 
     // ---------------------------------------------------------------------
+    // Hint toast (upper-center dark-fantasy banner)
+    // ---------------------------------------------------------------------
+    this.hintToast = createDiv('souls-hint');
+    this.hintToast.setAttribute('role', 'status');
+    this.hintToast.setAttribute('aria-live', 'polite');
+    this.hintToast.hidden = true;
+
+    // ---------------------------------------------------------------------
     // Lock-on reticle
     // ---------------------------------------------------------------------
     this.lockOn = createDiv('lock-on');
@@ -170,7 +183,7 @@ export class SoulsHud {
     lockDot.setAttribute('aria-hidden', 'true');
     this.lockOn.append(lockRing, lockDot);
 
-    this.container.append(vitals, soulsCounter, bottom, this.lockOn);
+    this.container.append(vitals, soulsCounter, bottom, this.hintToast, this.lockOn);
     root.appendChild(this.container);
   }
 
@@ -296,6 +309,26 @@ export class SoulsHud {
         this.lastPromptText = promptText;
         this.interactLabel.textContent = promptText;
       }
+      const locked =
+        prompt.kind === 'fog_gate' && promptText.startsWith('Туман запечатан');
+      if (locked !== this.promptLocked) {
+        this.promptLocked = locked;
+        this.interactPrompt.classList.toggle('is-locked', locked);
+        this.interactKey.hidden = locked;
+      }
+    }
+
+    // ---- Hint toast -----------------------------------------------------
+    const rawHint = snapshot.hintMessageRu;
+    const hintText = typeof rawHint === 'string' ? rawHint.trim() : '';
+    const hintVisible = hintText.length > 0;
+    if (hintVisible !== this.hintVisible) {
+      this.hintVisible = hintVisible;
+      this.hintToast.hidden = !hintVisible;
+    }
+    if (hintText !== this.lastHintText) {
+      this.lastHintText = hintText;
+      this.hintToast.textContent = hintText;
     }
 
     // ---- Boss HP bar ----------------------------------------------------

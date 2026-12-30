@@ -173,6 +173,7 @@ export interface HudSnapshot {
   readonly bossMaxHp: number;
   readonly bossPhase: 1 | 2;
   readonly gamePhase: GamePhase;
+  readonly hintMessageRu: string | null;
 }
 
 export interface DebugSnapshot {
