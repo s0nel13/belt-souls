@@ -340,7 +340,17 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
   private readonly debugHitboxes: DebugHitboxDescriptor[] = [];
 
   private readonly resolveMoveFn: MoveResolveFn = (currentPos, desiredPos, radius, out) => {
-    resolveCircleMovement(currentPos, desiredPos, radius, this.level.colliders, out);
+    const colliders = this.level.colliders;
+    const prevClosed = colliders.fogGateClosed;
+    // Physically block walking/rolling through the fog wall before pressing [E]
+    // (until the boss is defeated); scripted fog traversal interpolates directly.
+    if (!prevClosed && this.boss.isAlive()) {
+      colliders.fogGateClosed = true;
+      resolveCircleMovement(currentPos, desiredPos, radius, colliders, out);
+      colliders.fogGateClosed = prevClosed;
+      return;
+    }
+    resolveCircleMovement(currentPos, desiredPos, radius, colliders, out);
   };
 
   private readonly clampCameraFn: CameraClampFn = (origin, desired, out) => {
