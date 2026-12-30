@@ -925,30 +925,6 @@ export class SoundEngine {
         decaySec: isBackhand ? 0.13 : isFinisher ? dur * 0.65 : dur * 0.58,
         offsetSec: Math.random() * 1.8,
       });
-
-      if (isFinisher) {
-        // Subtle gleaming high steel-edge shimmer into cathedral reverb.
-        const shimmerOut = createOutput(ctx, dry, reverb, 0.28, 0.9);
-        scheduleNoise(ctx, shimmerOut, this.whiteNoise, t + dur * 0.16, {
-          filterType: 'bandpass',
-          freqStart: 5200 * p,
-          freqEnd: 6800 * p,
-          q: 3.4,
-          attackSec: 0.02,
-          peak: 0.075,
-          decaySec: 0.3,
-          offsetSec: Math.random() * 1.8,
-        });
-        scheduleTone(ctx, shimmerOut, t + dur * 0.18, {
-          type: 'sine',
-          freqStart: 2637,
-          freqEnd: 3136,
-          attackSec: 0.018,
-          peak: 0.035,
-          decaySec: 0.34,
-          detuneCents: 4,
-        });
-      }
     });
   }
 
