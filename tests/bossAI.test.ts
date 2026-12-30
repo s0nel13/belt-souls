@@ -929,4 +929,32 @@ describe('Boss moveset v2: fist backstep, Phase 2 magic, and transition blast', 
     }
     expect(fired).toEqual([0, 1, 2]);
   });
+
+  it('chains DOUBLE_SLASH directly into 3rd-hit overhead CLEAVER_FINISHER in Phase 2', () => {
+    const rng = createRng([0.99], 0.9); // select DOUBLE_SLASH, skip backstep after finisher
+    const ai = new BossAI({ x: 0, y: 0, z: 0 }, rng.fn);
+    ai.activate();
+    ai.applyDamage(325, 0);
+    const player: Vec3 = { x: 0, y: 0, z: 2 };
+
+    const combo = runUntil(ai, player, 0, () => ai.activeAttack === 'DOUBLE_SLASH', 300);
+    const finisher = runUntil(
+      ai,
+      player,
+      combo.time,
+      () => ai.activeAttack === 'CLEAVER_FINISHER',
+      200,
+    );
+    expect(finisher.result.beltMode).toBe('IDLE');
+
+    const slam = runUntil(
+      ai,
+      player,
+      finisher.time,
+      (r) => r.cleaverGroundSlamTriggered,
+      200,
+    );
+    expect(slam.result.activeHit?.attack).toBe('CLEAVER_FINISHER');
+    expect(slam.result.activeHit?.damage).toBe(BOSS_CONSTANTS.CLEAVER_FINISHER.DAMAGE);
+  });
 });

@@ -1980,32 +1980,79 @@ export class SoundEngine {
     });
   }
 
-  /** Heavy armored gauntlet swing / punch whoosh for boss close-range brawl. */
+  /** Heavy executioner cleaver steel cut and deep bass air cleave for boss close-range slashes. */
   playBossFistSwing(isHeavy: boolean): void {
     this.withRunning((ctx, dry, reverb) => {
       const t = ctx.currentTime;
-      const p = jitterFactor(0.06);
-      const out = createOutput(ctx, dry, reverb, 0.72, 0.34);
+      const p = jitterFactor(0.05);
+      const out = createOutput(ctx, dry, reverb, 0.78, 0.45);
 
+      // Deep air mass displaced by the 2.1m iron cleaver.
       scheduleNoise(ctx, out, this.brownNoise, t, {
         filterType: 'lowpass',
-        freqStart: (isHeavy ? 360 : 280) * p,
-        freqEnd: 85 * p,
-        q: 0.85,
-        attackSec: 0.025,
-        peak: isHeavy ? 0.28 : 0.2,
-        decaySec: isHeavy ? 0.22 : 0.15,
+        freqStart: (isHeavy ? 420 : 340) * p,
+        freqEnd: 75 * p,
+        q: 0.9,
+        attackSec: 0.032,
+        peak: isHeavy ? 0.34 : 0.24,
+        decaySec: isHeavy ? 0.28 : 0.2,
         offsetSec: Math.random() * 1.6,
       });
-      scheduleNoise(ctx, out, this.pinkNoise, t + 0.015, {
+      // Thick dark-steel blade cut (no high tinny ring).
+      scheduleNoise(ctx, out, this.pinkNoise, t + 0.02, {
         filterType: 'bandpass',
-        freqStart: (isHeavy ? 520 : 620) * p,
-        freqEnd: 180 * p,
-        q: 1.2,
-        attackSec: 0.02,
-        peak: isHeavy ? 0.12 : 0.09,
-        decaySec: isHeavy ? 0.16 : 0.11,
+        freqStart: (isHeavy ? 780 : 920) * p,
+        freqEnd: 210 * p,
+        q: 1.5,
+        attackSec: 0.018,
+        peak: isHeavy ? 0.16 : 0.12,
+        decaySec: isHeavy ? 0.22 : 0.16,
         offsetSec: Math.random() * 1.6,
+      });
+      scheduleTone(ctx, out, t + 0.01, {
+        type: 'triangle',
+        freqStart: (isHeavy ? 132 : 165) * p,
+        freqEnd: 62 * p,
+        attackSec: 0.012,
+        peak: isHeavy ? 0.11 : 0.08,
+        decaySec: isHeavy ? 0.22 : 0.16,
+      });
+    });
+  }
+
+  /** Brutal overhead executioner cleaver slamming into cobblestone. */
+  playBossCleaverSlam(): void {
+    this.withRunning((ctx, dry, reverb) => {
+      const t = ctx.currentTime;
+      const p = jitterFactor(0.05);
+      const out = createOutput(ctx, dry, reverb, 0.85, 0.72);
+
+      scheduleTone(ctx, out, t, {
+        type: 'sine',
+        freqStart: 112 * p,
+        freqEnd: 36,
+        attackSec: 0.004,
+        peak: 0.34,
+        decaySec: 0.38,
+      });
+      scheduleNoise(ctx, out, this.brownNoise, t, {
+        filterType: 'lowpass',
+        freqStart: 580 * p,
+        freqEnd: 95,
+        q: 0.8,
+        attackSec: 0.005,
+        peak: 0.36,
+        decaySec: 0.42,
+        offsetSec: Math.random() * 1.5,
+      });
+      // Brief heavy iron-on-stone scrape (low-mid modal pair).
+      scheduleTone(ctx, out, t + 0.006, {
+        type: 'triangle',
+        freqStart: 420 * p,
+        freqEnd: 365 * p,
+        attackSec: 0.002,
+        peak: 0.075,
+        decaySec: 0.22,
       });
     });
   }

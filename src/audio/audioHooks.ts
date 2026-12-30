@@ -96,6 +96,12 @@ export function bindAudioHooks(events: EventBus, sound: SoundEngine): () => void
   );
 
   unsubscribers.push(
+    events.on('BOSS_CLEAVER_SLAM', () => {
+      sound.playBossCleaverSlam();
+    }),
+  );
+
+  unsubscribers.push(
     events.on('BOSS_BACKSTEP', () => {
       sound.playBossBackstep();
     }),
