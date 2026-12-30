@@ -92,10 +92,12 @@ const NEUTRAL_CHASE_SPEED = 3.2;
 const NEUTRAL_STRAFE_SPEED = 2.2;
 const NEUTRAL_CHASE_MIN_DIST = 3.2;
 
-// Attack selection weights (BELT_AOE_SLAM is signature mid-range; melee uses LeftHand cleaver).
-const BELT_SELECTION_WEIGHT = 5;
-const SWIPE_SELECTION_WEIGHT = 2;
-const DOUBLE_SELECTION_WEIGHT = 2;
+// Attack selection weights: favor LeftHand cleaver strongly up close (78% sword / 22% belt),
+// while BELT_AOE_SLAM dominates mid/long range and is forced after 2 sword attacks.
+const BELT_SELECTION_WEIGHT = 2;
+const SWIPE_SELECTION_WEIGHT = 3.5;
+const DOUBLE_SELECTION_WEIGHT = 3.5;
+const MELEE_PICK_RANGE = 5.5;
 const BELT_FORCE_DIST = 8.5;
 const BELT_FORCE_ACTIONS = 2;
 
@@ -696,8 +698,8 @@ export class BossAI {
       return;
     }
 
-    const canSwipe = dist <= SWIPE_RANGE;
-    const canDouble = dist <= DOUBLE_RANGE;
+    const canSwipe = dist <= MELEE_PICK_RANGE;
+    const canDouble = dist <= MELEE_PICK_RANGE;
     if (!canSwipe && !canDouble) {
       this.startBeltSlam();
       return;
