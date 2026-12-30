@@ -1157,7 +1157,18 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
     this.resolveEnemyAttacks(playerAlive);
 
     const stillAlive = this.player.state !== 'DEAD' && this.player.hp > 0;
-    this.boss.update(simDt, this.player.position, stillAlive, this.elapsedSec, this.resolveMoveFn);
+    this.boss.update(
+      simDt,
+      this.player.position,
+      stillAlive,
+      this.elapsedSec,
+      this.resolveMoveFn,
+      (payload) => {
+        if (!stillAlive) return;
+        if (DEV_CHEATS_ENABLED && this.devCheats.godMode) return;
+        this.player.takeDamage(payload);
+      },
+    );
     this.resolveBossAttack(stillAlive);
   }
 

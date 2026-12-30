@@ -23,6 +23,7 @@ import type { MoveResolveFn } from './player';
 import { BossAI, type BossActiveHit, type BossAIStepResult } from './bossAI';
 import { BossMeshRig, type BossVisualPose } from './bossMesh';
 import { BossBelt } from './bossBelt';
+import { BossMagicSystem } from './bossMagic';
 import { FloorTelegraph } from '../graphics/telegraphShader';
 
 /**
@@ -54,6 +55,7 @@ export class Boss {
 
   private readonly rig: BossMeshRig;
   private readonly belt: BossBelt;
+  private readonly magic: BossMagicSystem;
   private readonly telegraph: FloorTelegraph;
   private readonly events: EventBus;
   private readonly pools: VfxPools;
@@ -104,12 +106,13 @@ export class Boss {
 
     this.rig = new BossMeshRig(materials);
     this.belt = new BossBelt(materials);
+    this.magic = new BossMagicSystem(events, pools);
     this.telegraph = new FloorTelegraph();
 
     this.group.name = 'Boss_Overlook';
     // Floor telegraph kept hidden so the boss's main belt slam reads purely via body/belt tell.
     this.telegraph.setVisible(false);
-    this.group.add(this.rig.group, this.belt.group);
+    this.group.add(this.rig.group, this.belt.group, this.magic.group);
 
     this.lockOnTarget = {
       id: LOCK_ON_ID,
@@ -271,6 +274,7 @@ export class Boss {
 
     this.rig.clearHitFlash();
     this.belt.clearTrail();
+    this.magic.reset();
 
     const pose = this.poseScratch;
     pose.state = this.ai.state;
@@ -293,6 +297,7 @@ export class Boss {
   dispose(): void {
     this.rig.dispose();
     this.belt.dispose();
+    this.magic.dispose();
     this.telegraph.dispose();
     this.group.clear();
     if (this.group.parent) {
@@ -309,6 +314,7 @@ export class Boss {
     playerAlive: boolean,
     elapsedSec: number,
     resolveMove?: MoveResolveFn | null,
+    onMagicHitPlayer?: ((payload: DamagePayload) => void) | null,
   ): void {
     const step = clampDelta(dt);
     this.internalElapsed += step;
@@ -426,6 +432,29 @@ export class Boss {
     this.updateTelegraph(result, safeElapsed);
     this.updateVfx(result, step);
     this.emitStepEvents(result);
+
+    if (result.magicCastTriggered === 'spears') {
+      this.magic.summonSpears(this.ai.position, this.ai.yaw);
+    }
+    if (result.magicSpearFireIndex !== null) {
+      this.magic.fireSpear(
+        result.magicSpearFireIndex,
+        this.ai.position,
+        this.ai.yaw,
+        playerPos,
+      );
+    }
+    if (result.magicPillarSpawnTriggered) {
+      this.magic.spawnPillar(playerPos);
+    }
+    this.magic.update(
+      step,
+      this.ai.position,
+      this.ai.yaw,
+      playerPos,
+      playerAlive,
+      onMagicHitPlayer ?? null,
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -578,6 +607,23 @@ export class Boss {
       this.events.emit('BOSS_BELT_STRIKE', {
         phase: this.ai.phase,
         isReverse: result.beltStrikeTriggered.isReverse,
+      });
+    }
+    if (result.fistSwingTriggered) {
+      this.events.emit('BOSS_FIST_SWING', {
+        isHeavy: result.fistSwingTriggered.isHeavy,
+        position: { x: this.ai.position.x, y: this.ai.position.y, z: this.ai.position.z },
+      });
+    }
+    if (result.backstepTriggered) {
+      this.events.emit('BOSS_BACKSTEP', {
+        position: { x: this.ai.position.x, y: this.ai.position.y, z: this.ai.position.z },
+      });
+    }
+    if (result.magicCastTriggered) {
+      this.events.emit('BOSS_MAGIC_CAST', {
+        kind: result.magicCastTriggered,
+        position: { x: this.ai.position.x, y: this.ai.position.y, z: this.ai.position.z },
       });
     }
   }
