@@ -24,6 +24,8 @@ export interface LoadedAssets {
     readonly leather: PbrTextureSet;
     readonly wood: PbrTextureSet;
     readonly summonerFace: THREE.Texture | null;
+    readonly summonerHair: THREE.Texture | null;
+    readonly summonerHairNormal: THREE.Texture | null;
   };
   readonly models: {
     readonly paladinKnight: GLTF | null;
@@ -264,7 +266,7 @@ export async function loadGameAssets(
   };
 
   const totalTasks =
-    TEXTURE_KEYS.length * TEXTURE_SLOTS.length + 1 + MODEL_SPECS.length + PROP_SPECS.length;
+    TEXTURE_KEYS.length * TEXTURE_SLOTS.length + 3 + MODEL_SPECS.length + PROP_SPECS.length;
   let completed = 0;
 
   const report = (labelRu: string): void => {
@@ -327,6 +329,50 @@ export async function loadGameAssets(
       }),
   );
 
+  let summonerHairTexture: THREE.Texture | null = null;
+  tasks.push(
+    loadTextureSafe(
+      textureLoader,
+      './assets/textures/npc_summoner_hair.png',
+      THREE.SRGBColorSpace,
+    )
+      .then((texture) => {
+        if (texture) {
+          texture.wrapS = THREE.RepeatWrapping;
+          texture.wrapT = THREE.RepeatWrapping;
+          texture.colorSpace = THREE.SRGBColorSpace;
+          texture.anisotropy = 4;
+          texture.needsUpdate = true;
+        }
+        summonerHairTexture = texture;
+      })
+      .finally(() => {
+        report('Загрузка текстур...');
+      }),
+  );
+
+  let summonerHairNormalTexture: THREE.Texture | null = null;
+  tasks.push(
+    loadTextureSafe(
+      textureLoader,
+      './assets/textures/npc_summoner_hair_normal.png',
+      THREE.NoColorSpace,
+    )
+      .then((texture) => {
+        if (texture) {
+          texture.wrapS = THREE.RepeatWrapping;
+          texture.wrapT = THREE.RepeatWrapping;
+          texture.colorSpace = THREE.NoColorSpace;
+          texture.anisotropy = 4;
+          texture.needsUpdate = true;
+        }
+        summonerHairNormalTexture = texture;
+      })
+      .finally(() => {
+        report('Загрузка текстур...');
+      }),
+  );
+
   for (const spec of MODEL_SPECS) {
     tasks.push(
       loadGltfSafe(gltfLoader, spec.url)
@@ -376,6 +422,8 @@ export async function loadGameAssets(
       leather: toSet('leather'),
       wood: toSet('wood'),
       summonerFace: summonerFaceTexture,
+      summonerHair: summonerHairTexture,
+      summonerHairNormal: summonerHairNormalTexture,
     },
     models: {
       paladinKnight: rawModels.paladinKnight,
@@ -409,6 +457,8 @@ export async function loadGameAssets(
       disposePbrSet(assets.textures.leather);
       disposePbrSet(assets.textures.wood);
       disposeTexture(assets.textures.summonerFace);
+      disposeTexture(assets.textures.summonerHair);
+      disposeTexture(assets.textures.summonerHairNormal);
 
       const disposeMaterial = (material: THREE.Material): void => {
         if (disposedMaterials.has(material)) return;

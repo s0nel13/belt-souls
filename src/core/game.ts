@@ -468,6 +468,8 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
     this.summonerNpc = new SummonerNpc(
       this.renderer.materials,
       this.loadedAssets?.textures.summonerFace ?? null,
+      this.loadedAssets?.textures.summonerHair ?? null,
+      this.loadedAssets?.textures.summonerHairNormal ?? null,
     );
     this.summonerNpc.attachGltfModel(this.loadedAssets?.models.paladinKnight ?? null);
     this.renderer.scene.add(this.summonerNpc.group);

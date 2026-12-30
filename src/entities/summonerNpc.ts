@@ -17,9 +17,9 @@ import { SUMMONER_POS, SUMMONER_RITUAL_SEC } from '../combat/summoner';
  * ZERO dynamic THREE.Light instances are created.
  */
 
-const HAIR_BASE_HEX = 0x7d6044;
-const HAIR_DARK_HEX = 0x5b422d;
-const SKIN_SIDE_HEX = 0xdcb69f;
+const HAIR_BASE_HEX = 0x7b6044;
+const HAIR_DARK_HEX = 0x5c4630;
+const SKIN_SIDE_HEX = 0xb47d74; // true sRGB match to balanced deskewed face texture
 const BASE_FACING_YAW = 1.05; // seated left of the fog gate, angled toward player
 const GLTF_SEATED_HEIGHT = 1.78;
 const GLTF_SEATED_DROP_Y = -0.34;
@@ -67,7 +67,12 @@ export class SummonerNpc {
   private ritualRemaining = 0;
   private hasSummoned = false;
 
-  constructor(materials: MaterialLibrary, faceTexture: THREE.Texture | null = null) {
+  constructor(
+    materials: MaterialLibrary,
+    faceTexture: THREE.Texture | null = null,
+    hairTexture: THREE.Texture | null = null,
+    hairNormalTexture: THREE.Texture | null = null,
+  ) {
     this.group.name = 'SummonerNPC';
     this.group.position.set(this.position.x, this.position.y, this.position.z);
     this.group.rotation.y = BASE_FACING_YAW;
@@ -89,41 +94,50 @@ export class SummonerNpc {
     );
     chip.scale.set(1.2, 0.72, 1.0);
 
-    // Subtle self-lit face material so the meme portrait stays crisp in moody lighting.
+    // Seamless feathered RGBA face portrait blended over color-matched skull skin.
     this.faceMaterial = new THREE.MeshStandardMaterial({
       name: 'SummonerPhotoFace',
       color: faceTexture ? 0xffffff : SKIN_SIDE_HEX,
       map: faceTexture ?? undefined,
       emissive: faceTexture ? 0xffffff : 0x000000,
       emissiveMap: faceTexture ?? undefined,
-      emissiveIntensity: faceTexture ? 0.42 : 0,
-      roughness: 0.68,
+      emissiveIntensity: faceTexture ? 0.34 : 0,
+      roughness: 0.72,
       metalness: 0.02,
-      envMapIntensity: 0.28,
+      envMapIntensity: 0.25,
+      transparent: Boolean(faceTexture),
+      alphaTest: faceTexture ? 0.01 : 0,
+      depthWrite: !faceTexture,
     });
     this.ownedMaterials.push(this.faceMaterial);
 
     const skinMat = new THREE.MeshStandardMaterial({
       name: 'SummonerSkin',
       color: SKIN_SIDE_HEX,
-      roughness: 0.78,
+      roughness: 0.76,
       metalness: 0.02,
-      envMapIntensity: 0.35,
+      envMapIntensity: 0.28,
     });
     const hairMat = new THREE.MeshStandardMaterial({
       name: 'SummonerHair',
-      color: HAIR_BASE_HEX,
-      roughness: 0.84,
-      metalness: 0.02,
-      envMapIntensity: 0.3,
+      color: hairTexture ? 0xf5efe6 : HAIR_BASE_HEX,
+      map: hairTexture ?? undefined,
+      normalMap: hairNormalTexture ?? undefined,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughness: 0.76,
+      metalness: 0.04,
+      envMapIntensity: 0.34,
       side: THREE.DoubleSide,
     });
     const hairDarkMat = new THREE.MeshStandardMaterial({
       name: 'SummonerHairDark',
-      color: HAIR_DARK_HEX,
-      roughness: 0.88,
-      metalness: 0.02,
-      envMapIntensity: 0.25,
+      color: hairTexture ? 0xb5a695 : HAIR_DARK_HEX,
+      map: hairTexture ?? undefined,
+      normalMap: hairNormalTexture ?? undefined,
+      normalScale: new THREE.Vector2(0.7, 0.7),
+      roughness: 0.82,
+      metalness: 0.03,
+      envMapIntensity: 0.28,
       side: THREE.DoubleSide,
     });
     this.ownedMaterials.push(skinMat, hairMat, hairDarkMat);
@@ -177,15 +191,16 @@ export class SummonerNpc {
       ear.scale.set(0.42, 0.96, 0.72);
     }
 
-    // Curved front face mask UV-mapped to `npc_summoner_face.png`.
+    // Curved front face mask UV-mapped to feathered deskewed `npc_summoner_face.png`.
+    // Wider full-bangs portrait mapped across natural human proportions (no stretched nose).
     const facePatchGeo = new THREE.SphereGeometry(
-      0.196,
-      22,
-      16,
-      Math.PI * 0.5 - 0.92,
-      1.84,
-      Math.PI * 0.5 - 0.74,
-      1.48,
+      0.194,
+      24,
+      18,
+      Math.PI * 0.5 - 0.83,
+      1.66,
+      Math.PI * 0.5 - 0.75,
+      1.5,
     );
     const faceMesh = this.addMesh(
       this.headGroup,
@@ -193,21 +208,22 @@ export class SummonerNpc {
       this.faceMaterial,
       'summonerFacePatch',
       0,
-      0.16,
-      0.012,
+      0.162,
+      0.006,
     );
     faceMesh.scale.set(0.96, 1.06, 0.99);
     faceMesh.castShadow = false;
+    faceMesh.renderOrder = 2;
 
     // Hair cap + dense back hair covering the entire helmet rear cleanly.
     const hairCapGeo = new THREE.SphereGeometry(
-      0.208,
-      18,
+      0.207,
+      20,
       14,
       0,
       Math.PI * 2,
       0,
-      Math.PI * 0.6,
+      Math.PI * 0.58,
     );
     const hairCap = this.addMesh(
       this.headGroup,
@@ -215,10 +231,10 @@ export class SummonerNpc {
       hairMat,
       'summonerHairCap',
       0,
-      0.185,
-      -0.025,
+      0.188,
+      -0.02,
     );
-    hairCap.scale.set(1.03, 1.04, 1.08);
+    hairCap.scale.set(1.02, 1.03, 1.06);
 
     const hairBackGeo = new THREE.SphereGeometry(0.2, 16, 12);
     const hairBack = this.addMesh(
@@ -393,7 +409,10 @@ export class SummonerNpc {
     this.faceMaterial.map = texture;
     this.faceMaterial.emissive.setHex(0xffffff);
     this.faceMaterial.emissiveMap = texture;
-    this.faceMaterial.emissiveIntensity = 0.42;
+    this.faceMaterial.emissiveIntensity = 0.34;
+    this.faceMaterial.transparent = true;
+    this.faceMaterial.alphaTest = 0.01;
+    this.faceMaterial.depthWrite = false;
     this.faceMaterial.needsUpdate = true;
   }
 
