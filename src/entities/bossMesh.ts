@@ -110,11 +110,9 @@ export class BossMeshRig {
   private gltfActionKey = '';
   private gltfRightHand: THREE.Object3D | null = null;
   private gltfLeftSwordSocket: THREE.Group | null = null;
-  private gltfSpine01: THREE.Object3D | null = null;
   private gltfSpine02: THREE.Object3D | null = null;
   private gltfLeftArm: THREE.Object3D | null = null;
   private gltfLeftForeArm: THREE.Object3D | null = null;
-  private gltfLeftHand: THREE.Object3D | null = null;
   private readonly scratchScale = new THREE.Vector3();
   private readonly vAxisWorld = new THREE.Vector3();
   private readonly qRoot = new THREE.Quaternion();
@@ -237,11 +235,9 @@ export class BossMeshRig {
     this.group.add(rig.root);
 
     this.gltfRightHand = rig.findBone(['RightHand', 'hand.R', 'DEF-hand.R', 'handslot.r']);
-    this.gltfSpine01 = rig.findBone(['Spine01', 'Spine1', 'mixamorig:Spine1']);
     this.gltfSpine02 = rig.findBone(['Spine02', 'Spine2', 'mixamorig:Spine2']);
     this.gltfLeftArm = rig.findBone(['LeftArm', 'upperarm.L', 'mixamorig:LeftArm']);
     this.gltfLeftForeArm = rig.findBone(['LeftForeArm', 'forearm.L', 'mixamorig:LeftForeArm']);
-    this.gltfLeftHand = rig.findBone(['LeftHand', 'hand.L', 'DEF-hand.L', 'handslot.l']);
 
     // Mount the 2.1m dark-steel executioner cleaver to a counter-scaled socket on LeftHand.
     const leftHand = rig.findBone(['LeftHand', 'hand.L', 'DEF-hand.L', 'handslot.l']);
@@ -1275,11 +1271,9 @@ export class BossMeshRig {
     this.gltfAction = null;
     this.gltfActionKey = '';
     this.gltfRightHand = null;
-    this.gltfSpine01 = null;
     this.gltfSpine02 = null;
     this.gltfLeftArm = null;
     this.gltfLeftForeArm = null;
-    this.gltfLeftHand = null;
     this.gltfBeltPhase = 'NONE';
     this.gltfFlashTargets.length = 0;
     this.gltfMaterials.length = 0;
@@ -1376,12 +1370,15 @@ export class BossMeshRig {
       const hop = Math.sin(clamp(progress, 0, 1) * Math.PI);
       rig.root.position.y = hop * 0.42;
       rig.root.rotation.x = 0.2 * hop;
-    } else if (state === 'ATTACK' && (activeAttack === 'CLOSE_SWIPE' || activeAttack === 'DOUBLE_SLASH')) {
-      // Aggressive torso lean/twist drives the LeftHand executioner cleaver cleanly forward.
-      const swing = Math.sin(clamp(progress, 0, 1) * Math.PI);
-      rig.root.rotation.x = 0.1 * swing;
-      rig.root.rotation.y = activeAttack === 'CLOSE_SWIPE' ? -0.22 * swing : Math.sin(progress * Math.PI * 2) * 0.18;
-      chargeGlow = Math.max(chargeGlow, 0.18 * swing);
+    } else if (
+      state === 'ATTACK' &&
+      (activeAttack === 'CLOSE_SWIPE' ||
+        activeAttack === 'DOUBLE_SLASH' ||
+        activeAttack === 'CLEAVER_FINISHER')
+    ) {
+      // Keep legs and root firmly planted (no spinning the whole model!).
+      rig.root.position.set(0, 0, 0);
+      rig.root.rotation.set(0, 0, 0);
     } else if (
       state === 'ATTACK' &&
       (activeAttack === 'MAGIC_SPEARS' || activeAttack === 'MAGIC_PILLARS')
@@ -1544,147 +1541,123 @@ export class BossMeshRig {
     bone.updateMatrixWorld(true);
   }
 
+  /**
+   * Drive a clean, non-twisting LeftArm executioner cleaver slash in model space.
+   * Rules to avoid pretzel flipping:
+   *  - Root/legs stay firmly planted (zero whole-model spin).
+   *  - Single modest torso turn on Spine02 only (never stacking Spine01 + root).
+   *  - First lift the downward-hanging arm FORWARD toward +Z (pitch X), THEN apply
+   *    one clean horizontal sweep (yaw Y) so the blade always arcs in front of the boss.
+   */
   private applyCleaverSlashPose(
     root: THREE.Object3D,
     attack: 'CLOSE_SWIPE' | 'DOUBLE_SLASH' | 'CLEAVER_FINISHER',
     rawP: number,
   ): void {
     const p = clamp(rawP, 0, 1);
-    let spine1Y = 0;
-    let spine1X = 0;
-    let spine2Y = 0;
-    let spine2X = 0;
-    let armY = 0;
-    let armX = 0;
-    let armZ = 0;
-    let foreX = 0;
-    let handY = 0;
+    let spineY = 0;
+    let spineX = 0;
+    let liftX = 0; // negative X lifts downward-hanging LeftArm forward/up toward +Z
+    let sweepY = 0; // +Y opens arm LEFT (+X), -Y sweeps arm across RIGHT (-X)
+    let elbowX = 0;
 
     if (attack === 'CLOSE_SWIPE') {
-      // Wide left-to-right horizontal executioner cleave.
+      // Wide, readable horizontal cleave from boss's LEFT across to his RIGHT.
       if (p < 0.34) {
         const k = ease01(p / 0.34);
-        spine1Y = lerp(0, 0.2, k);
-        spine2Y = lerp(0, 0.38, k);
-        armY = lerp(0, 1.15, k);
-        armX = lerp(0, -0.78, k);
-        armZ = lerp(0, 0.35, k);
-        foreX = lerp(0, -0.5, k);
-        handY = lerp(0, 0.25, k);
-      } else if (p < 0.54) {
-        const k = ease01((p - 0.34) / 0.2);
-        spine1Y = lerp(0.2, -0.25, k);
-        spine2Y = lerp(0.38, -0.55, k);
-        spine2X = lerp(0, 0.22, k);
-        armY = lerp(1.15, -1.4, k);
-        armX = lerp(-0.78, -0.45, k);
-        armZ = lerp(0.35, -0.15, k);
-        foreX = lerp(-0.5, -0.1, k);
-        handY = lerp(0.25, -0.35, k);
+        spineY = lerp(0, 0.28, k);
+        liftX = lerp(0, -1.35, k);
+        sweepY = lerp(0, 0.95, k);
+        elbowX = lerp(0, -0.32, k);
+      } else if (p < 0.52) {
+        const k = ease01((p - 0.34) / 0.18);
+        spineY = lerp(0.28, -0.32, k);
+        spineX = lerp(0, 0.14, k);
+        liftX = lerp(-1.35, -1.25, k);
+        sweepY = lerp(0.95, -1.05, k);
+        elbowX = lerp(-0.32, -0.1, k);
       } else {
-        const k = ease01((p - 0.54) / 0.46);
-        spine1Y = lerp(-0.25, 0, k);
-        spine2Y = lerp(-0.55, 0, k);
-        spine2X = lerp(0.22, 0, k);
-        armY = lerp(-1.4, 0, k);
-        armX = lerp(-0.45, 0, k);
-        armZ = lerp(-0.15, 0, k);
-        foreX = lerp(-0.1, 0, k);
-        handY = lerp(-0.35, 0, k);
+        const k = ease01((p - 0.52) / 0.48);
+        spineY = lerp(-0.32, 0, k);
+        spineX = lerp(0.14, 0, k);
+        liftX = lerp(-1.25, 0, k);
+        sweepY = lerp(-1.05, 0, k);
+        elbowX = lerp(-0.1, 0, k);
       }
     } else if (attack === 'DOUBLE_SLASH') {
-      // Hit 1: wide horizontal cleave; Hit 2: diagonal upward backhand return.
+      // Hit 1: wide left-to-right horizontal cleave; Hit 2: clean backhand return right-to-left.
       if (p < 0.26) {
         const k = ease01(p / 0.26);
-        spine1Y = lerp(0, 0.22, k);
-        spine2Y = lerp(0, 0.4, k);
-        armY = lerp(0, 1.18, k);
-        armX = lerp(0, -0.78, k);
-        armZ = lerp(0, 0.38, k);
-        foreX = lerp(0, -0.48, k);
+        spineY = lerp(0, 0.28, k);
+        liftX = lerp(0, -1.35, k);
+        sweepY = lerp(0, 0.95, k);
+        elbowX = lerp(0, -0.28, k);
       } else if (p < 0.42) {
         const k = ease01((p - 0.26) / 0.16);
-        spine1Y = lerp(0.22, -0.26, k);
-        spine2Y = lerp(0.4, -0.56, k);
-        spine2X = lerp(0, 0.2, k);
-        armY = lerp(1.18, -1.42, k);
-        armX = lerp(-0.78, -0.38, k);
-        armZ = lerp(0.38, -0.2, k);
-        foreX = lerp(-0.48, -0.08, k);
+        spineY = lerp(0.28, -0.32, k);
+        spineX = lerp(0, 0.12, k);
+        liftX = lerp(-1.35, -1.25, k);
+        sweepY = lerp(0.95, -1.05, k);
+        elbowX = lerp(-0.28, -0.08, k);
       } else if (p < 0.62) {
+        // Hold coiled low-right before backhand.
         const k = ease01((p - 0.42) / 0.2);
-        spine1Y = lerp(-0.26, -0.28, k);
-        spine2Y = lerp(-0.56, -0.62, k);
-        spine2X = lerp(0.2, 0.12, k);
-        armY = lerp(-1.42, -1.52, k);
-        armX = lerp(-0.38, -0.22, k);
-        armZ = lerp(-0.2, -0.32, k);
-        foreX = lerp(-0.08, -0.35, k);
+        spineY = lerp(-0.32, -0.36, k);
+        spineX = lerp(0.12, 0.08, k);
+        liftX = lerp(-1.25, -1.18, k);
+        sweepY = lerp(-1.05, -1.12, k);
+        elbowX = lerp(-0.08, -0.24, k);
       } else if (p < 0.78) {
+        // Clean backhand sweep across from RIGHT back to LEFT.
         const k = ease01((p - 0.62) / 0.16);
-        spine1Y = lerp(-0.28, 0.24, k);
-        spine2Y = lerp(-0.62, 0.48, k);
-        spine2X = lerp(0.12, -0.08, k);
-        armY = lerp(-1.52, 1.32, k);
-        armX = lerp(-0.22, -1.05, k);
-        armZ = lerp(-0.32, 0.42, k);
-        foreX = lerp(-0.35, -0.15, k);
+        spineY = lerp(-0.36, 0.3, k);
+        spineX = lerp(0.08, 0.04, k);
+        liftX = lerp(-1.18, -1.42, k);
+        sweepY = lerp(-1.12, 0.98, k);
+        elbowX = lerp(-0.24, -0.08, k);
       } else {
         const k = ease01((p - 0.78) / 0.22);
-        spine1Y = lerp(0.24, 0, k);
-        spine2Y = lerp(0.48, 0, k);
-        spine2X = lerp(-0.08, 0, k);
-        armY = lerp(1.32, 0, k);
-        armX = lerp(-1.05, 0, k);
-        armZ = lerp(0.42, 0, k);
-        foreX = lerp(-0.15, 0, k);
+        spineY = lerp(0.3, 0, k);
+        spineX = lerp(0.04, 0, k);
+        liftX = lerp(-1.42, 0, k);
+        sweepY = lerp(0.98, 0, k);
+        elbowX = lerp(-0.08, 0, k);
       }
     } else {
-      // CLEAVER_FINISHER: brutal overhead hoist -> slam blade straight into cobblestones.
+      // CLEAVER_FINISHER: high overhead hoist -> straight vertical chop into cobblestones.
       if (p < 0.34) {
         const k = ease01(p / 0.34);
-        spine1X = lerp(0, -0.12, k);
-        spine2X = lerp(0, -0.2, k);
-        armX = lerp(0, -2.18, k);
-        armY = lerp(0, 0.25, k);
-        armZ = lerp(0, -0.22, k);
-        foreX = lerp(0, -0.45, k);
+        spineX = lerp(0, -0.18, k);
+        liftX = lerp(0, -2.55, k);
+        sweepY = lerp(0, 0.12, k);
+        elbowX = lerp(0, -0.32, k);
       } else if (p < 0.46) {
         const k = ease01((p - 0.34) / 0.12);
-        spine1X = lerp(-0.12, 0.22, k);
-        spine2X = lerp(-0.2, 0.38, k);
-        armX = lerp(-2.18, -0.15, k);
-        armY = lerp(0.25, -0.15, k);
-        armZ = lerp(-0.22, 0.12, k);
-        foreX = lerp(-0.45, -0.05, k);
+        spineX = lerp(-0.18, 0.28, k);
+        liftX = lerp(-2.55, -0.78, k);
+        sweepY = lerp(0.12, -0.08, k);
+        elbowX = lerp(-0.32, -0.06, k);
       } else if (p < 0.62) {
-        // Brief heavy embedded pause in the stone.
-        spine1X = 0.22;
-        spine2X = 0.38;
-        armX = -0.15;
-        armY = -0.15;
-        armZ = 0.12;
-        foreX = -0.05;
+        spineX = 0.28;
+        liftX = -0.78;
+        sweepY = -0.08;
+        elbowX = -0.06;
       } else {
         const k = ease01((p - 0.62) / 0.38);
-        spine1X = lerp(0.22, 0, k);
-        spine2X = lerp(0.38, 0, k);
-        armX = lerp(-0.15, 0, k);
-        armY = lerp(-0.15, 0, k);
-        armZ = lerp(0.12, 0, k);
-        foreX = lerp(-0.05, 0, k);
+        spineX = lerp(0.28, 0, k);
+        liftX = lerp(-0.78, 0, k);
+        sweepY = lerp(-0.08, 0, k);
+        elbowX = lerp(-0.06, 0, k);
       }
     }
 
-    this.applyModelDeltaRotation(this.gltfSpine01, root, 0, 1, 0, spine1Y);
-    this.applyModelDeltaRotation(this.gltfSpine01, root, 1, 0, 0, spine1X);
-    this.applyModelDeltaRotation(this.gltfSpine02, root, 0, 1, 0, spine2Y);
-    this.applyModelDeltaRotation(this.gltfSpine02, root, 1, 0, 0, spine2X);
-    this.applyModelDeltaRotation(this.gltfLeftArm, root, 0, 1, 0, armY);
-    this.applyModelDeltaRotation(this.gltfLeftArm, root, 1, 0, 0, armX);
-    this.applyModelDeltaRotation(this.gltfLeftArm, root, 0, 0, 1, armZ);
-    this.applyModelDeltaRotation(this.gltfLeftForeArm, root, 1, 0, 0, foreX);
-    this.applyModelDeltaRotation(this.gltfLeftHand, root, 0, 1, 0, handY);
+    // Apply modest torso torque on Spine02 only, then liftX FIRST and sweepY SECOND on LeftArm
+    // so the blade always swings cleanly in front of the boss without clipping through his chest.
+    this.applyModelDeltaRotation(this.gltfSpine02, root, 0, 1, 0, spineY);
+    this.applyModelDeltaRotation(this.gltfSpine02, root, 1, 0, 0, spineX);
+    this.applyModelDeltaRotation(this.gltfLeftArm, root, 1, 0, 0, liftX);
+    this.applyModelDeltaRotation(this.gltfLeftArm, root, 0, 1, 0, sweepY);
+    this.applyModelDeltaRotation(this.gltfLeftForeArm, root, 1, 0, 0, elbowX);
   }
 
   private applyGltfMaterials(p2Blend: number, healFlash: number, _chargeGlow = 0): void {
