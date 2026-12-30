@@ -9,20 +9,23 @@ import { SUMMONER_POS, SUMMONER_RITUAL_SEC } from '../combat/summoner';
 /**
  * Seated Summoner NPC positioned before the boss fog gate.
  *
- * Uses a cloned, weathered `paladin_knight.glb` body posed seated on a stone
- * slab (procedural cloak fallback kept strictly for headless tests) with a
- * sculpted 3D head mounted on `mixamorig:Head`: curved UV-mapped portrait face
- * (`public/assets/textures/npc_summoner_face.png`), ears, neck collar, and
- * layered curved 3D hair ribbons/bangs matching the reference photo.
- * ZERO dynamic THREE.Light instances are created.
+ * Uses a cloned, weathered `paladin_knight.glb` body (with its helmet hidden)
+ * posed symmetrically seated on a compact stone block so both boots rest cleanly
+ * on the cobblestones in front of the stone. Head uses Nano Banana unwrapped
+ * face albedo (`npc_summoner_face.png`) across the front hemisphere and Nano
+ * Banana hair albedo + Sobel normal map (`npc_summoner_hair*.png`) strictly
+ * across the rear/crown dome. ZERO dynamic THREE.Light instances are created.
  */
 
-const HAIR_BASE_HEX = 0x7b6044;
-const HAIR_DARK_HEX = 0x5c4630;
-const SKIN_SIDE_HEX = 0xb47d74; // true sRGB match to balanced deskewed face texture
+const HAIR_BASE_HEX = 0x634f37;
+const HAIR_DARK_HEX = 0x4b3b29;
+const SKIN_SIDE_HEX = 0xc69a88; // exact sRGB match to Nano Banana neck & side margins
 const BASE_FACING_YAW = 1.05; // seated left of the fog gate, angled toward player
 const GLTF_SEATED_HEIGHT = 1.78;
-const GLTF_SEATED_DROP_Y = -0.34;
+// Standing Hips=0.987m, LFoot/RFoot ankle=0.115m -> dy=-0.39 keeps ankles at 0.115m
+// (boot soles flush at y=0.00) while knees clear the stone bench lip (z <= 0.20) by >21cm.
+const GLTF_SEATED_DROP_Y = -0.39;
+const GLTF_SEATED_ROOT_Z = 0.02;
 
 export class SummonerNpc {
   readonly group = new THREE.Group();
@@ -52,6 +55,7 @@ export class SummonerNpc {
   private gltfLeftForeArm: THREE.Object3D | null = null;
   private gltfRightForeArm: THREE.Object3D | null = null;
   private readonly savedQuats = new Map<THREE.Object3D, THREE.Quaternion>();
+  private readonly legRestQuats = new Map<THREE.Object3D, THREE.Quaternion>();
   private hasSavedPose = false;
 
   // Scratch math (zero per-frame allocations).
@@ -77,73 +81,65 @@ export class SummonerNpc {
     this.group.position.set(this.position.x, this.position.y, this.position.z);
     this.group.rotation.y = BASE_FACING_YAW;
 
-    // Weathered stone slab seat grounded strictly at y = 0.
-    const seatGeo = new THREE.CylinderGeometry(0.46, 0.58, 0.48, 8);
-    this.addMesh(this.group, seatGeo, materials.ancientStone, 'summonerSeat', 0, 0.24, -0.06);
-    const slabTopGeo = new THREE.CylinderGeometry(0.5, 0.47, 0.08, 8);
-    this.addMesh(this.group, slabTopGeo, materials.stoneTrim, 'summonerSeatTop', 0, 0.49, -0.06);
-    const chipGeo = new THREE.DodecahedronGeometry(0.24, 0);
+    // Compact weathered stone bench grounded strictly at y = 0.
+    // Front edge stays at z <= 0.20 m so the seated knight's shins & boots (z ≈ 0.42 m)
+    // hang completely in open air with zero clipping through stone.
+    const seatGeo = new THREE.CylinderGeometry(0.28, 0.33, 0.44, 8);
+    this.addMesh(this.group, seatGeo, materials.ancientStone, 'summonerSeat', 0, 0.22, -0.13);
+    const slabTopGeo = new THREE.CylinderGeometry(0.32, 0.30, 0.06, 8);
+    this.addMesh(this.group, slabTopGeo, materials.stoneTrim, 'summonerSeatTop', 0, 0.47, -0.13);
+    const chipGeo = new THREE.DodecahedronGeometry(0.18, 0);
     const chip = this.addMesh(
       this.group,
       chipGeo,
       materials.ancientStone,
       'summonerSeatChip',
-      -0.38,
-      0.16,
-      -0.24,
+      -0.32,
+      0.14,
+      -0.28,
     );
-    chip.scale.set(1.2, 0.72, 1.0);
+    chip.scale.set(1.15, 0.72, 1.0);
 
-    // Seamless feathered RGBA face portrait blended over color-matched skull skin.
+    // Opaque Nano Banana unwrapped face albedo — smooth skin margins eliminate seams.
     this.faceMaterial = new THREE.MeshStandardMaterial({
       name: 'SummonerPhotoFace',
       color: faceTexture ? 0xffffff : SKIN_SIDE_HEX,
       map: faceTexture ?? undefined,
       emissive: faceTexture ? 0xffffff : 0x000000,
       emissiveMap: faceTexture ?? undefined,
-      emissiveIntensity: faceTexture ? 0.34 : 0,
-      roughness: 0.72,
+      emissiveIntensity: faceTexture ? 0.28 : 0,
+      roughness: 0.74,
       metalness: 0.02,
-      envMapIntensity: 0.25,
-      transparent: Boolean(faceTexture),
-      alphaTest: faceTexture ? 0.01 : 0,
-      depthWrite: !faceTexture,
+      envMapIntensity: 0.24,
     });
     this.ownedMaterials.push(this.faceMaterial);
 
     const skinMat = new THREE.MeshStandardMaterial({
       name: 'SummonerSkin',
       color: SKIN_SIDE_HEX,
+      emissive: SKIN_SIDE_HEX,
+      emissiveIntensity: 0.16,
       roughness: 0.76,
       metalness: 0.02,
-      envMapIntensity: 0.28,
+      envMapIntensity: 0.24,
     });
     const hairMat = new THREE.MeshStandardMaterial({
       name: 'SummonerHair',
-      color: hairTexture ? 0xf5efe6 : HAIR_BASE_HEX,
+      color: hairTexture ? 0xffffff : HAIR_BASE_HEX,
       map: hairTexture ?? undefined,
       normalMap: hairNormalTexture ?? undefined,
-      normalScale: new THREE.Vector2(0.75, 0.75),
-      roughness: 0.76,
-      metalness: 0.04,
-      envMapIntensity: 0.34,
-      side: THREE.DoubleSide,
-    });
-    const hairDarkMat = new THREE.MeshStandardMaterial({
-      name: 'SummonerHairDark',
-      color: hairTexture ? 0xb5a695 : HAIR_DARK_HEX,
-      map: hairTexture ?? undefined,
-      normalMap: hairNormalTexture ?? undefined,
-      normalScale: new THREE.Vector2(0.7, 0.7),
-      roughness: 0.82,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      emissive: HAIR_DARK_HEX,
+      emissiveIntensity: 0.09,
+      roughness: 0.8,
       metalness: 0.03,
-      envMapIntensity: 0.28,
+      envMapIntensity: 0.3,
       side: THREE.DoubleSide,
     });
-    this.ownedMaterials.push(skinMat, hairMat, hairDarkMat);
+    this.ownedMaterials.push(skinMat, hairMat);
 
-    // Build reusable high-craft 3D head (mounted on procedural rig OR GLTF mixamorig:Head).
-    this.buildDetailedHead(skinMat, hairMat, hairDarkMat);
+    // Build cleanly proportioned 3D head (mounted on procedural rig OR GLTF mixamorig:Head).
+    this.buildDetailedHead(skinMat, hairMat, materials.cloakCharcoal);
 
     // Build procedural body fallback (hidden when paladin_knight.glb is attached).
     this.proceduralRoot.name = 'SummonerProceduralFallback';
@@ -155,133 +151,89 @@ export class SummonerNpc {
   private buildDetailedHead(
     skinMat: THREE.Material,
     hairMat: THREE.Material,
-    hairDarkMat: THREE.Material,
+    collarMat: THREE.Material,
   ): void {
     this.headGroup.name = 'SummonerDetailedHead';
 
-    // Neck base hiding any seam between armor collar and head.
-    const neckGeo = new THREE.CylinderGeometry(0.088, 0.105, 0.18, 12);
-    this.addMesh(this.headGroup, neckGeo, skinMat, 'summonerNeck', 0, -0.02, 0);
+    // Continuous neck overlapping deeply down into the armor gorget (zero black gap).
+    const neckGeo = new THREE.CylinderGeometry(0.062, 0.084, 0.2, 16);
+    this.addMesh(this.headGroup, neckGeo, skinMat, 'summonerNeck', 0, -0.04, 0);
 
-    // Slightly enlarged meme-readable cranium that cleanly covers the paladin visor helm.
-    const craniumGeo = new THREE.SphereGeometry(0.19, 20, 16);
-    const cranium = this.addMesh(
+    // Cloth gorget ring sealing the transition between neck and dark knight chestplate.
+    const collarGeo = new THREE.TorusGeometry(0.095, 0.025, 10, 20);
+    const collar = this.addMesh(
       this.headGroup,
-      craniumGeo,
-      skinMat,
-      'summonerCranium',
+      collarGeo,
+      collarMat,
+      'summonerCollarRing',
       0,
-      0.16,
-      0,
+      -0.095,
+      -0.005,
     );
-    cranium.scale.set(0.96, 1.06, 0.98);
+    collar.rotation.x = Math.PI * 0.5;
 
-    // Ears framing the portrait sides naturally from 3/4 angles.
-    const earGeo = new THREE.SphereGeometry(0.048, 10, 8);
-    for (const side of [-1, 1] as const) {
-      const ear = this.addMesh(
-        this.headGroup,
-        earGeo,
-        skinMat,
-        `summonerEar_${side}`,
-        side * 0.18,
-        0.155,
-        -0.015,
-      );
-      ear.scale.set(0.42, 0.96, 0.72);
-    }
+    // Solid inner skin core visible only from extreme low under-chin angles.
+    const coreGeo = new THREE.SphereGeometry(0.124, 18, 14);
+    const core = this.addMesh(this.headGroup, coreGeo, skinMat, 'summonerHeadCore', 0, 0.12, 0);
+    core.scale.set(0.9, 1.08, 0.96);
 
-    // Curved front face mask UV-mapped to feathered deskewed `npc_summoner_face.png`.
-    // Wider full-bangs portrait mapped across natural human proportions (no stretched nose).
-    const facePatchGeo = new THREE.SphereGeometry(
-      0.194,
+    // Front + side head hemisphere carrying the full unwrapped Nano Banana portrait
+    // (real hair bangs, eyes, nose, lips, ears, and seamless skin margins).
+    // phiStart/phiLength wrap ±88° around +Z; thetaStart/thetaLength keep hair at crown & chin at base.
+    const faceSphereGeo = new THREE.SphereGeometry(
+      0.128,
+      32,
       24,
-      18,
-      Math.PI * 0.5 - 0.83,
-      1.66,
-      Math.PI * 0.5 - 0.75,
-      1.5,
+      Math.PI * 0.5 - 1.54,
+      3.08,
+      0.1,
+      2.74,
     );
     const faceMesh = this.addMesh(
       this.headGroup,
-      facePatchGeo,
+      faceSphereGeo,
       this.faceMaterial,
-      'summonerFacePatch',
+      'summonerFaceShell',
       0,
-      0.162,
-      0.006,
+      0.12,
+      0,
     );
-    faceMesh.scale.set(0.96, 1.06, 0.99);
+    faceMesh.scale.set(0.9, 1.08, 0.96);
     faceMesh.castShadow = false;
-    faceMesh.renderOrder = 2;
 
-    // Hair cap + dense back hair covering the entire helmet rear cleanly.
-    const hairCapGeo = new THREE.SphereGeometry(
-      0.207,
-      20,
-      14,
+    // Smooth rear-of-head hair dome strictly behind the ears/face (never covers eyes or bangs!).
+    const backHairGeo = new THREE.SphereGeometry(
+      0.132,
+      24,
+      18,
+      Math.PI * 0.5 + 1.42,
+      Math.PI * 2 - 2.84,
       0,
-      Math.PI * 2,
-      0,
-      Math.PI * 0.58,
+      2.52,
     );
-    const hairCap = this.addMesh(
+    const backHair = this.addMesh(
       this.headGroup,
-      hairCapGeo,
+      backHairGeo,
       hairMat,
-      'summonerHairCap',
+      'summonerHairBackDome',
       0,
-      0.188,
-      -0.02,
+      0.126,
+      -0.008,
     );
-    hairCap.scale.set(1.02, 1.03, 1.06);
+    backHair.scale.set(0.91, 1.09, 0.98);
 
-    const hairBackGeo = new THREE.SphereGeometry(0.2, 16, 12);
-    const hairBack = this.addMesh(
+    // Subtle rear-crown hair cap sealing the top pole behind the photo bangs.
+    const crownCapGeo = new THREE.SphereGeometry(0.132, 20, 12, 0, Math.PI * 2, 0, 0.62);
+    const crownCap = this.addMesh(
       this.headGroup,
-      hairBackGeo,
-      hairDarkMat,
-      'summonerHairBack',
+      crownCapGeo,
+      hairMat,
+      'summonerHairCrownCap',
       0,
-      0.14,
-      -0.085,
+      0.13,
+      -0.014,
     );
-    hairBack.scale.set(0.99, 1.08, 0.88);
-
-    // Layered curved 3D hair ribbons (replacing stiff cones!) for thick tousled bangs & sides.
-    const ribbonGeo = new THREE.CylinderGeometry(0.068, 0.082, 0.14, 8, 1, true, -0.7, 1.4);
-    const ribbonSpecs: readonly [number, number, number, number, number, number, number][] = [
-      // Front thick tousled bangs.
-      [-0.095, 0.305, 0.135, 0.35, -0.35, 0.15, 0.95],
-      [-0.032, 0.318, 0.152, 0.38, -0.1, 0.04, 1.05],
-      [0.034, 0.318, 0.152, 0.38, 0.1, -0.04, 1.02],
-      [0.095, 0.305, 0.135, 0.35, 0.35, -0.15, 0.94],
-      // Soft side sweeps past temples.
-      [-0.165, 0.23, 0.055, 0.15, -1.15, 0.18, 1.15],
-      [0.165, 0.23, 0.055, 0.15, 1.15, -0.18, 1.15],
-      [-0.155, 0.13, -0.04, 0.08, -1.7, 0.1, 1.1],
-      [0.155, 0.13, -0.04, 0.08, 1.7, -0.1, 1.1],
-      // Tousled crown tufts.
-      [-0.06, 0.375, 0.01, -0.85, -0.3, 0.3, 0.9],
-      [0.065, 0.38, -0.02, -0.9, 0.35, -0.25, 0.95],
-      [0.0, 0.37, -0.08, -1.15, 0.0, 0.05, 1.05],
-    ];
-    for (let i = 0; i < ribbonSpecs.length; i++) {
-      const spec = ribbonSpecs[i];
-      if (!spec) continue;
-      const [rx, ry, rz, ax, ay, az, sc] = spec;
-      const strand = this.addMesh(
-        this.headGroup,
-        ribbonGeo,
-        i % 2 === 0 ? hairMat : hairDarkMat,
-        `summonerHairRibbon_${i}`,
-        rx,
-        ry,
-        rz,
-      );
-      strand.rotation.set(ax, ay, az);
-      strand.scale.setScalar(sc);
-    }
+    crownCap.scale.set(0.92, 1.05, 0.96);
   }
 
   private buildProceduralBody(materials: MaterialLibrary, skinMat: THREE.Material): void {
@@ -336,7 +288,14 @@ export class SummonerNpc {
     this.gltfRig = rig;
     this.proceduralRoot.visible = false;
 
-    rig.root.position.set(0, GLTF_SEATED_DROP_Y, 0.08);
+    // Hide the knight's separate helmet mesh so natural human head proportions never clip.
+    rig.model.traverse((obj) => {
+      if (obj.name.toLowerCase().includes('helmet')) {
+        obj.visible = false;
+      }
+    });
+
+    rig.root.position.set(0, GLTF_SEATED_DROP_Y, GLTF_SEATED_ROOT_Z);
     rig.root.rotation.set(0, 0, 0);
     this.group.add(rig.root);
 
@@ -350,7 +309,18 @@ export class SummonerNpc {
     this.gltfLeftForeArm = rig.findBone(['mixamorig:LeftForeArm', 'mixamorigLeftForeArm', 'LeftForeArm']);
     this.gltfRightForeArm = rig.findBone(['mixamorig:RightForeArm', 'mixamorigRightForeArm', 'RightForeArm']);
 
-    // Mount sculpted meme portrait head onto a counter-scaled socket on mixamorig:Head.
+    // Snapshot clean symmetrical bind-pose quaternions for legs so Idle stance never twists one leg.
+    this.legRestQuats.clear();
+    for (const bone of [
+      this.gltfLeftUpLeg,
+      this.gltfRightUpLeg,
+      this.gltfLeftLeg,
+      this.gltfRightLeg,
+    ]) {
+      if (bone) this.legRestQuats.set(bone, bone.quaternion.clone());
+    }
+
+    // Mount sculpted portrait head onto a counter-scaled socket on mixamorig:Head.
     const headBone = rig.findBone(['mixamorig:Head', 'mixamorigHead', 'Head']);
     const headSocket = new THREE.Group();
     headSocket.name = 'SummonerGltfHeadSocket';
@@ -362,7 +332,7 @@ export class SummonerNpc {
     }
     this.headGroup.removeFromParent();
     headSocket.add(this.headGroup);
-    this.headGroup.position.set(0, -0.04, 0.01);
+    this.headGroup.position.set(0, 0.005, 0.01);
     this.headGroup.rotation.set(0, 0, 0);
     this.group.updateMatrixWorld(true);
     if (headSocket.parent) {
@@ -409,10 +379,10 @@ export class SummonerNpc {
     this.faceMaterial.map = texture;
     this.faceMaterial.emissive.setHex(0xffffff);
     this.faceMaterial.emissiveMap = texture;
-    this.faceMaterial.emissiveIntensity = 0.34;
-    this.faceMaterial.transparent = true;
-    this.faceMaterial.alphaTest = 0.01;
-    this.faceMaterial.depthWrite = false;
+    this.faceMaterial.emissiveIntensity = 0.28;
+    this.faceMaterial.transparent = false;
+    this.faceMaterial.alphaTest = 0;
+    this.faceMaterial.depthWrite = true;
     this.faceMaterial.needsUpdate = true;
   }
 
@@ -495,13 +465,18 @@ export class SummonerNpc {
     const root = rig.root;
     const breath = Math.sin(this.elapsedSec * 1.45) * 0.025;
 
-    // Seated legs: thighs forward ~78°, knees bent ~78° straight down onto the cobbles.
-    this.applyModelDeltaRotation(this.gltfLeftUpLeg, root, 1, 0, 0, -1.36);
-    this.applyModelDeltaRotation(this.gltfLeftUpLeg, root, 0, 0, 1, 0.14);
-    this.applyModelDeltaRotation(this.gltfRightUpLeg, root, 1, 0, 0, -1.36);
-    this.applyModelDeltaRotation(this.gltfRightUpLeg, root, 0, 0, 1, -0.14);
-    this.applyModelDeltaRotation(this.gltfLeftLeg, root, 1, 0, 0, 1.36);
-    this.applyModelDeltaRotation(this.gltfRightLeg, root, 1, 0, 0, 1.36);
+    // Override legs from clean symmetrical bind pose so Idle never pulls a leg through the stone.
+    for (const [bone, restQuat] of this.legRestQuats.entries()) {
+      bone.quaternion.copy(restQuat);
+    }
+
+    // Seated legs: thighs horizontal forward over bench lip, shins straight down onto cobbles.
+    this.applyModelDeltaRotation(this.gltfLeftUpLeg, root, 1, 0, 0, -1.46);
+    this.applyModelDeltaRotation(this.gltfLeftUpLeg, root, 0, 0, 1, 0.11);
+    this.applyModelDeltaRotation(this.gltfRightUpLeg, root, 1, 0, 0, -1.46);
+    this.applyModelDeltaRotation(this.gltfRightUpLeg, root, 0, 0, 1, -0.11);
+    this.applyModelDeltaRotation(this.gltfLeftLeg, root, 1, 0, 0, 1.46);
+    this.applyModelDeltaRotation(this.gltfRightLeg, root, 1, 0, 0, 1.46);
 
     // Weary seated torso lean.
     this.applyModelDeltaRotation(this.gltfSpine2, root, 1, 0, 0, 0.12 + breath);
@@ -565,6 +540,7 @@ export class SummonerNpc {
   private disposeGltf(): void {
     this.restoreSavedQuats();
     this.savedQuats.clear();
+    this.legRestQuats.clear();
     this.headGroup.removeFromParent();
     this.headPivot.add(this.headGroup);
     this.headGroup.position.set(0, 0, 0);
