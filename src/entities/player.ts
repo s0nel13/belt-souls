@@ -654,13 +654,21 @@ export class Player {
         }
 
         if (this.stateElapsed < activeEnd) {
-          const moveSpeed = def.forwardImpulse / Math.max(activeEnd, 0.05);
-          this.applyDisplacement(
-            Math.sin(this.yaw) * moveSpeed * step,
-            Math.cos(this.yaw) * moveSpeed * step,
-            resolveMove,
-          );
-          speedVisual = moveSpeed;
+          // Match the physical forward step-lunge (smooth ease, zero skate at windup start/end).
+          const lungeStart = activeStart * 0.35;
+          const lungeLen = Math.max(activeEnd - lungeStart, 0.05);
+          const prevU = clamp((this.stateElapsed - step - lungeStart) / lungeLen, 0, 1);
+          const currU = clamp((this.stateElapsed - lungeStart) / lungeLen, 0, 1);
+          const stepFrac = ease01(currU) - ease01(prevU);
+          if (stepFrac > 0) {
+            const dist = def.forwardImpulse * stepFrac;
+            this.applyDisplacement(
+              Math.sin(this.yaw) * dist,
+              Math.cos(this.yaw) * dist,
+              resolveMove,
+            );
+            speedVisual = step > 0 ? dist / step : 0;
+          }
         }
 
         if (this.stateElapsed >= activeStart && this.stateElapsed < activeEnd) {
