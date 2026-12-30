@@ -1317,83 +1317,82 @@ export class SoundEngine {
     });
   }
 
-  /** Elden Ring-inspired Crimson Flask unstopper, organic liquid drink, and rising golden anticipation. */
+  /** Dark Souls-inspired muted flask unstopper, heavy swallow, and faint hearth intake. */
   playEstusGulp(): void {
     this.withRunning((ctx, dry, reverb) => {
       const t = ctx.currentTime;
       const p = jitterFactor(0.03);
-      const out = createOutput(ctx, dry, reverb, 0.28, 0.16);
+      const out = createOutput(ctx, dry, reverb, 0.34, 0.2);
 
-      // Subtle leather draw & warm crystal flask glass clink.
+      // Muted leather draw & cloth rustle as the knight reaches for the flask.
       scheduleNoise(ctx, out, this.pinkNoise, t, {
         filterType: 'bandpass',
-        freqStart: 420 * p,
-        freqEnd: 240 * p,
-        q: 1.1,
-        attackSec: 0.025,
-        peak: 0.038,
-        decaySec: 0.12,
+        freqStart: 310 * p,
+        freqEnd: 165 * p,
+        q: 0.9,
+        attackSec: 0.03,
+        peak: 0.034,
+        decaySec: 0.14,
         offsetSec: Math.random() * 1.6,
       });
-      const glassModes = [2420, 3860];
-      for (let i = 0; i < glassModes.length; i += 1) {
-        const freq = (glassModes[i] ?? 2420) * p;
-        scheduleTone(ctx, out, t + 0.045 + i * 0.004, {
-          type: 'sine',
-          freqStart: freq,
-          freqEnd: freq * 0.996,
-          attackSec: 0.002,
-          peak: 0.015 / (1 + i * 0.55),
-          decaySec: 0.07 - i * 0.015,
-        });
-      }
 
-      // Two organic resonant liquid swallows (pure filtered noise formants, zero synth beeps).
+      // Soft muffled cork / thick stoneware unstopper thump (no bright glass pings).
+      scheduleNoise(ctx, out, this.brownNoise, t + 0.06, {
+        filterType: 'lowpass',
+        freqStart: 240 * p,
+        freqEnd: 95 * p,
+        q: 0.85,
+        attackSec: 0.008,
+        peak: 0.048,
+        decaySec: 0.065,
+        offsetSec: Math.random() * 1.6,
+      });
+
+      // Two heavy, damped organic swallows (low-Q filtered noise, downward settle).
       for (let i = 0; i < 2; i += 1) {
-        const when = t + 0.24 + i * 0.19;
-        const stepPitch = (1 - i * 0.08) * p;
-        // Hollow glass-neck liquid glug rising then settling.
+        const when = t + 0.24 + i * 0.2;
+        const stepPitch = (1 - i * 0.09) * p;
         scheduleNoise(ctx, out, this.pinkNoise, when, {
           filterType: 'bandpass',
-          freqStart: 270 * stepPitch,
-          freqEnd: 520 * stepPitch,
-          q: 5.2,
-          attackSec: 0.035,
-          peak: 0.08 - i * 0.014,
-          decaySec: 0.11,
-          offsetSec: 0.2 + i * 0.45,
+          freqStart: 290 * stepPitch,
+          freqEnd: 155 * stepPitch,
+          q: 1.75,
+          attackSec: 0.032,
+          peak: 0.064 - i * 0.012,
+          decaySec: 0.125,
+          offsetSec: 0.15 + i * 0.55,
         });
-        scheduleNoise(ctx, out, this.brownNoise, when + 0.02, {
+        scheduleNoise(ctx, out, this.brownNoise, when + 0.012, {
           filterType: 'lowpass',
-          freqStart: 380 * stepPitch,
-          freqEnd: 150 * stepPitch,
-          q: 1.0,
-          attackSec: 0.025,
-          peak: 0.065 - i * 0.01,
-          decaySec: 0.12,
-          offsetSec: 0.5 + i * 0.35,
+          freqStart: 240 * stepPitch,
+          freqEnd: 92 * stepPitch,
+          q: 0.8,
+          attackSec: 0.024,
+          peak: 0.06 - i * 0.01,
+          decaySec: 0.14,
+          offsetSec: 0.45 + i * 0.4,
         });
       }
 
-      // Soft rising golden-grace anticipation breath leading into HEAL_APPLIED at 0.65s.
-      const breathOut = createOutput(ctx, dry, reverb, 0.16, 0.44);
-      scheduleNoise(ctx, breathOut, this.pinkNoise, t + 0.36, {
-        filterType: 'bandpass',
-        freqStart: 680,
-        freqEnd: 1850,
-        q: 1.6,
+      // Faint warm hearth intake breath leading into HEAL_APPLIED at 0.65s.
+      const breathOut = createOutput(ctx, dry, reverb, 0.22, 0.5);
+      scheduleNoise(ctx, breathOut, this.brownNoise, t + 0.36, {
+        filterType: 'lowpass',
+        freqStart: 210 * p,
+        freqEnd: 410 * p,
+        q: 0.7,
         attackSec: 0.22,
-        peak: 0.022,
-        decaySec: 0.38,
+        peak: 0.028,
+        decaySec: 0.34,
         offsetSec: Math.random() * 1.5,
       });
     });
   }
 
-  /** Elden Ring Crimson Tear crystalline grace bloom in cathedral reverb. */
+  /** Dark Souls warm ember/hearth restoration swell in cathedral reverb. */
   playHealChime(): void {
     this.withRunning((ctx, dry, reverb) => {
-      this.scheduleEstusShimmer(ctx, dry, reverb, ctx.currentTime, 0.068);
+      this.scheduleEstusShimmer(ctx, dry, reverb, ctx.currentTime, 0.058);
     });
   }
 
@@ -2192,7 +2191,7 @@ export class SoundEngine {
     return source;
   }
 
-  /** Ethereal Elden Ring Crimson Tear grace bloom (layered glass-harp harmonics + warm fifth + air). */
+  /** Grounded Dark Souls liquid-fire Estus swell (warm low fifth + hearth whoosh + faint ember crackles). */
   private scheduleEstusShimmer(
     ctx: AudioContext,
     dry: GainNode,
@@ -2200,80 +2199,79 @@ export class SoundEngine {
     when: number,
     peak: number,
   ): void {
-    const out = createOutput(ctx, dry, reverb, 0.42, 1.0);
+    const out = createOutput(ctx, dry, reverb, 0.38, 1.05);
     const lowpass = ctx.createBiquadFilter();
     lowpass.type = 'lowpass';
-    lowpass.frequency.setValueAtTime(3400, when);
-    lowpass.frequency.exponentialRampToValueAtTime(1450, when + 2.2);
-    lowpass.Q.value = 0.55;
+    lowpass.frequency.setValueAtTime(920, when);
+    lowpass.frequency.exponentialRampToValueAtTime(420, when + 1.85);
+    lowpass.Q.value = 0.6;
     lowpass.connect(out);
 
-    // Layer A: Warm low-mid cathedral fifth body (D3 + A3) for emotional restoration weight.
-    const padNotes = [146.83, 220.0];
-    for (let i = 0; i < padNotes.length; i += 1) {
-      const freq = (padNotes[i] ?? 146.83) * jitterFactor(0.006);
-      scheduleTone(ctx, lowpass, when + i * 0.03, {
-        type: 'sine',
-        freqStart: freq,
-        freqEnd: freq,
-        attackSec: 0.14,
-        peak: peak * (0.58 - i * 0.12),
-        decaySec: 1.65 + i * 0.2,
-      });
-    }
-
-    // Layer B: Crystalline D-major-9 glass-harp grace chime (pure detuned sine pairs, no harsh buzz).
-    const chimeNotes = [293.66, 440.0, 587.33, 659.25, 739.99, 880.0];
-    const chimeDelays = [0, 0.028, 0.062, 0.105, 0.155, 0.21];
-    for (let i = 0; i < chimeNotes.length; i += 1) {
-      const freq = (chimeNotes[i] ?? 293.66) * jitterFactor(0.008);
-      const noteAt = when + (chimeDelays[i] ?? i * 0.045);
-      const amp = (peak * 0.72) / (1 + i * 0.22);
+    // Layer A: Deep, subdued warm hearth open fifth (D2, A2, D3, faint A3) — no bright bells.
+    const chordNotes = [73.42, 110.0, 146.83, 220.0];
+    const chordWeights = [0.75, 0.52, 0.46, 0.2];
+    const chordDelays = [0, 0.04, 0.08, 0.14];
+    for (let i = 0; i < chordNotes.length; i += 1) {
+      const freq = (chordNotes[i] ?? 110.0) * jitterFactor(0.005);
+      const amp = peak * (chordWeights[i] ?? 0.3);
+      const noteAt = when + (chordDelays[i] ?? i * 0.04);
       scheduleTone(ctx, lowpass, noteAt, {
         type: 'sine',
         freqStart: freq,
-        freqEnd: freq * 0.9992,
-        attackSec: 0.022,
+        freqEnd: freq * 0.996,
+        attackSec: 0.18 + i * 0.03,
         peak: amp,
-        decaySec: 1.75 + i * 0.14,
-        detuneCents: -4.5,
+        decaySec: 1.55 + (chordNotes.length - i) * 0.15,
+        detuneCents: i % 2 === 0 ? -3.5 : 4.0,
       });
-      scheduleTone(ctx, lowpass, noteAt + 0.006, {
+      scheduleTone(ctx, lowpass, noteAt + 0.008, {
         type: 'sine',
         freqStart: freq,
-        freqEnd: freq * 0.9992,
-        attackSec: 0.035,
-        peak: amp * 0.65,
-        decaySec: 1.9 + i * 0.14,
-        detuneCents: 5.0,
+        freqEnd: freq * 0.996,
+        attackSec: 0.22 + i * 0.03,
+        peak: amp * 0.42,
+        decaySec: 1.65 + (chordNotes.length - i) * 0.15,
+        detuneCents: i % 2 === 0 ? 4.5 : -3.5,
       });
     }
 
-    // Layer C: Delicate high golden grace sparkle overtones (D6, A6).
-    const sparkleNotes = [1174.66, 1760.0];
-    for (let i = 0; i < sparkleNotes.length; i += 1) {
-      const freq = (sparkleNotes[i] ?? 1174.66) * jitterFactor(0.01);
-      scheduleTone(ctx, lowpass, when + 0.04 + i * 0.09, {
-        type: 'sine',
-        freqStart: freq,
-        freqEnd: freq * 1.001,
-        attackSec: 0.015,
-        peak: peak * (0.22 - i * 0.08),
-        decaySec: 1.25 + i * 0.25,
-      });
-    }
-
-    // Layer D: Rising golden-dust air shimmer through cathedral reverb.
-    scheduleNoise(ctx, lowpass, this.pinkNoise, when, {
-      filterType: 'bandpass',
-      freqStart: 1100,
-      freqEnd: 2900,
-      q: 1.4,
-      attackSec: 0.12,
-      peak: peak * 0.36,
-      decaySec: 1.25,
+    // Layer B: Soft warm liquid-fire hearth wash (brown noise lowpass).
+    scheduleNoise(ctx, lowpass, this.brownNoise, when, {
+      filterType: 'lowpass',
+      freqStart: 360,
+      freqEnd: 115,
+      q: 0.65,
+      attackSec: 0.16,
+      peak: peak * 0.95,
+      decaySec: 0.95,
       offsetSec: Math.random() * 1.5,
     });
+    scheduleNoise(ctx, lowpass, this.pinkNoise, when + 0.04, {
+      filterType: 'bandpass',
+      freqStart: 320,
+      freqEnd: 190,
+      q: 1.1,
+      attackSec: 0.18,
+      peak: peak * 0.34,
+      decaySec: 0.85,
+      offsetSec: Math.random() * 1.5,
+    });
+
+    // Layer C: Faint muffled ember crackles (organic filtered noise bursts, zero sine pings).
+    const crackleDelays = [0.06, 0.21, 0.37, 0.56];
+    for (let i = 0; i < crackleDelays.length; i += 1) {
+      const whenCrackle = when + (crackleDelays[i] ?? 0.1) + Math.random() * 0.04;
+      scheduleNoise(ctx, lowpass, this.pinkNoise, whenCrackle, {
+        filterType: 'bandpass',
+        freqStart: 620 + i * 95 * jitterFactor(0.15),
+        freqEnd: 380,
+        q: 2.2,
+        attackSec: 0.002,
+        peak: peak * (0.22 - i * 0.025),
+        decaySec: 0.028,
+        offsetSec: Math.random() * 2.0,
+      });
+    }
   }
 
   /** Gothic wind-through-stone-arches ambient bed with Phase 2 minor-second tension. */
