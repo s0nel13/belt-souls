@@ -70,7 +70,11 @@ export type BossAttackId =
   | 'PUNISH_WHIP_LUNGE'
   | 'CLOSE_SWIPE'
   | 'DOUBLE_SLASH'
-  | 'GAP_CLOSER';
+  | 'GAP_CLOSER'
+  | 'BACKSTEP_RETREAT'
+  | 'MAGIC_SPEARS'
+  | 'MAGIC_PILLARS'
+  | 'PHASE2_TRANSITION';
 
 export type BossAIState = 'DORMANT' | 'IDLE' | 'CHASE' | 'STRAFE' | 'ATTACK' | 'STAGGERED' | 'DEAD';
 

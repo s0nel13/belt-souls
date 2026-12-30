@@ -63,6 +63,12 @@ export interface BossAIStepResult {
   beltStrikeTriggered: { readonly isReverse: boolean } | null;
   healPunishTriggered: HealPunishLogEntry | null;
   staggeredThisStep: boolean;
+  backstepTriggered: boolean;
+  fistSwingTriggered: { readonly isHeavy: boolean } | null;
+  magicCastTriggered: 'spears' | 'pillars' | null;
+  magicSpearFireIndex: number | null;
+  magicPillarSpawnTriggered: boolean;
+  phase2BlastTriggered: boolean;
 }
 
 export interface BossDamageResult {
@@ -85,12 +91,37 @@ const NEUTRAL_CHASE_SPEED = 3.2;
 const NEUTRAL_STRAFE_SPEED = 2.2;
 const NEUTRAL_CHASE_MIN_DIST = 3.2;
 
-// Attack selection weights (BELT_AOE_SLAM is heavily prioritized).
+// Attack selection weights (BELT_AOE_SLAM is heavily prioritized at mid-range).
 const BELT_SELECTION_WEIGHT = 5;
 const SWIPE_SELECTION_WEIGHT = 2;
 const DOUBLE_SELECTION_WEIGHT = 2;
+const MAGIC_SPEARS_P2_WEIGHT = 2.6;
+const MAGIC_PILLARS_P2_WEIGHT = 2.6;
 const BELT_FORCE_DIST = 8.5;
 const BELT_FORCE_ACTIONS = 2;
+
+const BACKSTEP_CHANCE = BOSS_CONSTANTS.BACKSTEP.CHANCE_AFTER_MELEE;
+const BACKSTEP_MAX_TRIGGER_DIST = BOSS_CONSTANTS.BACKSTEP.MAX_TRIGGER_DIST;
+const BACKSTEP_DISTANCE = BOSS_CONSTANTS.BACKSTEP.DISTANCE;
+const BACKSTEP_DURATION_SEC = BOSS_CONSTANTS.BACKSTEP.DURATION_SEC;
+const BACKSTEP_LAND_SEC = BOSS_CONSTANTS.BACKSTEP.LAND_SEC;
+
+const SPEARS_COUNT = BOSS_CONSTANTS.MAGIC_SPEARS.COUNT;
+const SPEARS_CAST_SEC = BOSS_CONSTANTS.MAGIC_SPEARS.CAST_SEC;
+const SPEARS_FIRE_INTERVAL_SEC = BOSS_CONSTANTS.MAGIC_SPEARS.FIRE_INTERVAL_SEC;
+const SPEARS_RECOVERY_SEC = BOSS_CONSTANTS.MAGIC_SPEARS.RECOVERY_SEC;
+
+const PILLARS_COUNT = BOSS_CONSTANTS.MAGIC_PILLARS.COUNT;
+const PILLARS_CAST_SEC = BOSS_CONSTANTS.MAGIC_PILLARS.CAST_SEC;
+const PILLARS_SPAWN_INTERVAL_SEC = BOSS_CONSTANTS.MAGIC_PILLARS.SPAWN_INTERVAL_SEC;
+const PILLARS_RECOVERY_SEC = BOSS_CONSTANTS.MAGIC_PILLARS.RECOVERY_SEC;
+
+const P2_TRANS_WINDUP_SEC = BOSS_CONSTANTS.PHASE2_TRANSITION.WINDUP_SEC;
+const P2_TRANS_BLAST_SEC = BOSS_CONSTANTS.PHASE2_TRANSITION.BLAST_SEC;
+const P2_TRANS_RECOVERY_SEC = BOSS_CONSTANTS.PHASE2_TRANSITION.RECOVERY_SEC;
+const P2_TRANS_RADIUS = BOSS_CONSTANTS.PHASE2_TRANSITION.RADIUS;
+const P2_TRANS_DAMAGE = BOSS_CONSTANTS.PHASE2_TRANSITION.DAMAGE;
+const P2_TRANS_KNOCKBACK = BOSS_CONSTANTS.PHASE2_TRANSITION.KNOCKBACK;
 
 // BELT_AOE_SLAM tuning mirrors.
 const BELT_WINDUP_SEC = BOSS_CONSTANTS.BELT_SLAM.WINDUP_SEC;
@@ -236,12 +267,19 @@ export class BossAI {
   private gapLeapSpeed = 0;
   private doubleHit1Created = false;
   private doubleHit2Created = false;
+  private magicActionIndex = 0;
+  private magicEventTimer = 0;
+  private backstepDirX = 0;
+  private backstepDirZ = -1;
+  private backstepTraveled = 0;
+  private phase2TransitionDone = false;
 
   private hasActiveHit = false;
   private activeHitSnapshot: BossActiveHit | null = null;
 
   // Pending events produced outside step() (applyDamage / onPlayerHealStart).
   private pendingPhase2 = false;
+  private pendingPhase2Transition = false;
   private pendingStagger = false;
   private pendingHealPunish: HealPunishLogEntry | null = null;
 
@@ -251,6 +289,12 @@ export class BossAI {
   private stepBeltHoldStartedSec: number | null = null;
   private stepBeltSnapTellTriggered = false;
   private stepBeltStrikeTriggered: { readonly isReverse: boolean } | null = null;
+  private stepBackstepTriggered = false;
+  private stepFistSwingTriggered: { readonly isHeavy: boolean } | null = null;
+  private stepMagicCastTriggered: 'spears' | 'pillars' | null = null;
+  private stepMagicSpearFireIndex: number | null = null;
+  private stepMagicPillarSpawnTriggered = false;
+  private stepPhase2BlastTriggered = false;
 
   constructor(spawnPos: Vec3, rng: RngFn = Math.random) {
     const sx = sanitizeCoord(spawnPos.x, 0);
@@ -309,9 +353,16 @@ export class BossAI {
     this.gapLeapSpeed = 0;
     this.doubleHit1Created = false;
     this.doubleHit2Created = false;
+    this.magicActionIndex = 0;
+    this.magicEventTimer = 0;
+    this.backstepDirX = 0;
+    this.backstepDirZ = -1;
+    this.backstepTraveled = 0;
+    this.phase2TransitionDone = false;
     this.hasActiveHit = false;
     this.activeHitSnapshot = null;
     this.pendingPhase2 = false;
+    this.pendingPhase2Transition = false;
     this.pendingStagger = false;
     this.pendingHealPunish = null;
     this.stepMoveVelX = 0;
@@ -319,6 +370,12 @@ export class BossAI {
     this.stepBeltHoldStartedSec = null;
     this.stepBeltSnapTellTriggered = false;
     this.stepBeltStrikeTriggered = null;
+    this.stepBackstepTriggered = false;
+    this.stepFistSwingTriggered = null;
+    this.stepMagicCastTriggered = null;
+    this.stepMagicSpearFireIndex = null;
+    this.stepMagicPillarSpawnTriggered = false;
+    this.stepPhase2BlastTriggered = false;
   }
 
   // ---------------------------------------------------------------------------
@@ -409,6 +466,7 @@ export class BossAI {
     if (this.phase === 1 && this.hp <= this.maxHp * BOSS_CONSTANTS.PHASE2_HP_RATIO) {
       this.phase = 2;
       this.pendingPhase2 = true;
+      this.pendingPhase2Transition = true;
       enteredPhase2 = true;
     }
 
@@ -479,6 +537,12 @@ export class BossAI {
     this.stepBeltHoldStartedSec = null;
     this.stepBeltSnapTellTriggered = false;
     this.stepBeltStrikeTriggered = null;
+    this.stepBackstepTriggered = false;
+    this.stepFistSwingTriggered = null;
+    this.stepMagicCastTriggered = null;
+    this.stepMagicSpearFireIndex = null;
+    this.stepMagicPillarSpawnTriggered = false;
+    this.stepPhase2BlastTriggered = false;
 
     const enteredPhase2 = this.pendingPhase2;
     this.pendingPhase2 = false;
@@ -520,6 +584,16 @@ export class BossAI {
         this.state = 'IDLE';
       }
       return this.makeResult(enteredPhase2, staggeredThisStep, healPunishTriggered);
+    }
+
+    if (
+      this.pendingPhase2Transition &&
+      !this.phase2TransitionDone &&
+      this.activeAttack !== 'PHASE2_TRANSITION'
+    ) {
+      this.pendingPhase2Transition = false;
+      this.phase2TransitionDone = true;
+      this.startPhase2Transition();
     }
 
     if (this.state === 'IDLE' || this.state === 'CHASE' || this.state === 'STRAFE') {
@@ -589,7 +663,23 @@ export class BossAI {
 
     const canSwipe = dist <= SWIPE_RANGE;
     const canDouble = dist <= DOUBLE_RANGE;
+    const isP2 = this.phase === 2;
     if (!canSwipe && !canDouble) {
+      if (isP2) {
+        const totalMid =
+          BELT_SELECTION_WEIGHT + MAGIC_SPEARS_P2_WEIGHT + MAGIC_PILLARS_P2_WEIGHT;
+        const rollMid = sanitizeUnit(this.rng()) * totalMid;
+        if (rollMid < BELT_SELECTION_WEIGHT) {
+          this.startBeltSlam();
+          return;
+        }
+        if (rollMid < BELT_SELECTION_WEIGHT + MAGIC_SPEARS_P2_WEIGHT) {
+          this.startMagicAttack('MAGIC_SPEARS');
+          return;
+        }
+        this.startMagicAttack('MAGIC_PILLARS');
+        return;
+      }
       this.startBeltSlam();
       return;
     }
@@ -597,7 +687,8 @@ export class BossAI {
     const total =
       BELT_SELECTION_WEIGHT +
       (canSwipe ? SWIPE_SELECTION_WEIGHT : 0) +
-      (canDouble ? DOUBLE_SELECTION_WEIGHT : 0);
+      (canDouble ? DOUBLE_SELECTION_WEIGHT : 0) +
+      (isP2 ? MAGIC_SPEARS_P2_WEIGHT + MAGIC_PILLARS_P2_WEIGHT : 0);
     const rawRoll = this.rng();
     const roll = sanitizeUnit(rawRoll) * total;
 
@@ -610,8 +701,18 @@ export class BossAI {
       this.startSimpleAttack('CLOSE_SWIPE', dist);
       return;
     }
-    if (canDouble) {
+    const doubleEnd = swipeEnd + (canDouble ? DOUBLE_SELECTION_WEIGHT : 0);
+    if (canDouble && roll < doubleEnd) {
       this.startSimpleAttack('DOUBLE_SLASH', dist);
+      return;
+    }
+    if (isP2) {
+      const spearsEnd = doubleEnd + MAGIC_SPEARS_P2_WEIGHT;
+      if (roll < spearsEnd) {
+        this.startMagicAttack('MAGIC_SPEARS');
+        return;
+      }
+      this.startMagicAttack('MAGIC_PILLARS');
       return;
     }
     this.startBeltSlam();
@@ -675,6 +776,66 @@ export class BossAI {
     } else if (attack === 'DOUBLE_SLASH') {
       this.simplePhase = 'NONE';
     }
+  }
+
+  private startBackstep(playerPos: Vec3): void {
+    this.state = 'ATTACK';
+    this.activeAttack = 'BACKSTEP_RETREAT';
+    this.neutralTimer = 0;
+    this.phaseElapsed = 0;
+    this.attackElapsed = 0;
+    this.simplePhase = 'ACTIVE';
+    this.beltPhase = 'NONE';
+    this.hasActiveHit = false;
+    this.activeHitSnapshot = null;
+    this.backstepTraveled = 0;
+
+    const dx = this.position.x - sanitizeCoord(playerPos.x, this.position.x);
+    const dz = this.position.z - sanitizeCoord(playerPos.z, this.position.z);
+    const len = Math.hypot(dx, dz);
+    if (len > 1e-4 && Number.isFinite(len)) {
+      this.backstepDirX = dx / len;
+      this.backstepDirZ = dz / len;
+    } else {
+      this.backstepDirX = -Math.sin(this.yaw);
+      this.backstepDirZ = -Math.cos(this.yaw);
+    }
+    this.stepBackstepTriggered = true;
+  }
+
+  private startMagicAttack(attack: 'MAGIC_SPEARS' | 'MAGIC_PILLARS'): void {
+    this.state = 'ATTACK';
+    this.activeAttack = attack;
+    this.actionsSinceBeltSlam = Math.min(99, this.actionsSinceBeltSlam + 1);
+    this.neutralTimer = 0;
+    this.phaseElapsed = 0;
+    this.attackElapsed = 0;
+    this.simplePhase = 'WINDUP';
+    this.beltPhase = 'NONE';
+    this.hasActiveHit = false;
+    this.activeHitSnapshot = null;
+    this.magicActionIndex = 0;
+    this.magicEventTimer = 0;
+    this.stepMagicCastTriggered = attack === 'MAGIC_SPEARS' ? 'spears' : 'pillars';
+  }
+
+  private startPhase2Transition(): void {
+    this.state = 'ATTACK';
+    this.activeAttack = 'PHASE2_TRANSITION';
+    this.neutralTimer = 0;
+    this.phaseElapsed = 0;
+    this.attackElapsed = 0;
+    this.simplePhase = 'WINDUP';
+    this.beltPhase = 'NONE';
+    this.hasActiveHit = false;
+    this.activeHitSnapshot = null;
+    this.lungeDistance = 0;
+    this.lungeTraveled = 0;
+    this.gapLeapDistance = 0;
+    this.gapLeapTraveled = 0;
+    this.gapLeapSpeed = 0;
+    this.doubleHit1Created = false;
+    this.doubleHit2Created = false;
   }
 
   private enterBeltPhase(next: BeltSlamPhase): void {
@@ -772,6 +933,18 @@ export class BossAI {
         break;
       case 'GAP_CLOSER':
         this.updateGapCloser(dt, playerPos);
+        break;
+      case 'BACKSTEP_RETREAT':
+        this.updateBackstep(dt, playerPos);
+        break;
+      case 'MAGIC_SPEARS':
+        this.updateMagicSpears(dt, playerPos);
+        break;
+      case 'MAGIC_PILLARS':
+        this.updateMagicPillars(dt, playerPos);
+        break;
+      case 'PHASE2_TRANSITION':
+        this.updatePhase2Transition(dt);
         break;
       default:
         this.enterNeutral();
@@ -941,6 +1114,7 @@ export class BossAI {
         const overflow = Math.max(0, this.phaseElapsed - SWIPE_WINDUP_SEC);
         this.simplePhase = 'ACTIVE';
         this.phaseElapsed = overflow;
+        this.stepFistSwingTriggered = { isHeavy: true };
         this.spawnActiveHit(
           'CLOSE_SWIPE',
           SWIPE_DAMAGE,
@@ -969,7 +1143,7 @@ export class BossAI {
     if (this.simplePhase === 'RECOVERY') {
       this.phaseElapsed += dt;
       if (this.phaseElapsed >= SWIPE_RECOVERY_SEC - EPS) {
-        this.enterNeutral();
+        this.finishMeleeOrBackstep(playerPos);
       }
     }
   }
@@ -988,6 +1162,7 @@ export class BossAI {
 
     if (!this.doubleHit1Created && next >= DOUBLE_HIT1_START - EPS) {
       this.doubleHit1Created = true;
+      this.stepFistSwingTriggered = { isHeavy: false };
       this.spawnActiveHit(
         'DOUBLE_SLASH',
         DOUBLE_DAMAGE_1,
@@ -1001,6 +1176,7 @@ export class BossAI {
 
     if (!this.doubleHit2Created && next >= DOUBLE_HIT2_START - EPS) {
       this.doubleHit2Created = true;
+      this.stepFistSwingTriggered = { isHeavy: true };
       this.spawnActiveHit(
         'DOUBLE_SLASH',
         DOUBLE_DAMAGE_2,
@@ -1020,7 +1196,7 @@ export class BossAI {
     }
 
     if (next >= DOUBLE_TOTAL_SEC - EPS) {
-      this.enterNeutral();
+      this.finishMeleeOrBackstep(playerPos);
     }
   }
 
@@ -1080,6 +1256,142 @@ export class BossAI {
       if (this.phaseElapsed >= GAP_CLOSER_RECOVERY_SEC - EPS) {
         this.enterNeutral();
       }
+    }
+  }
+
+  private finishMeleeOrBackstep(playerPos: Vec3): void {
+    const dist = Math.hypot(playerPos.x - this.position.x, playerPos.z - this.position.z);
+    if (Number.isFinite(dist) && dist <= BACKSTEP_MAX_TRIGGER_DIST) {
+      const roll = this.rng();
+      if (Number.isFinite(roll) && roll < BACKSTEP_CHANCE) {
+        this.startBackstep(playerPos);
+        return;
+      }
+    }
+    this.enterNeutral();
+  }
+
+  private updateBackstep(dt: number, playerPos: Vec3): void {
+    this.faceTarget(playerPos, dt, 10);
+    if (this.simplePhase === 'ACTIVE') {
+      const speed = BACKSTEP_DISTANCE / Math.max(0.05, BACKSTEP_DURATION_SEC);
+      const remaining = Math.max(0, BACKSTEP_DISTANCE - this.backstepTraveled);
+      const dist = Math.min(remaining, speed * dt);
+      if (dist > 0 && dt > 0) {
+        this.applyVelocity((dist / dt) * this.backstepDirX, (dist / dt) * this.backstepDirZ, dt);
+        this.backstepTraveled += dist;
+      }
+      this.phaseElapsed += dt;
+      if (this.phaseElapsed >= BACKSTEP_DURATION_SEC - EPS) {
+        this.simplePhase = 'RECOVERY';
+        this.phaseElapsed = 0;
+      }
+      return;
+    }
+    this.phaseElapsed += dt;
+    if (this.phaseElapsed >= BACKSTEP_LAND_SEC - EPS) {
+      this.enterNeutral();
+    }
+  }
+
+  private updateMagicSpears(dt: number, playerPos: Vec3): void {
+    this.faceTarget(playerPos, dt, 6);
+    if (this.simplePhase === 'WINDUP') {
+      this.phaseElapsed += dt;
+      if (this.phaseElapsed >= SPEARS_CAST_SEC - EPS) {
+        this.simplePhase = 'ACTIVE';
+        this.phaseElapsed = 0;
+        this.magicActionIndex = 0;
+        this.magicEventTimer = 0;
+      }
+      return;
+    }
+    if (this.simplePhase === 'ACTIVE') {
+      this.magicEventTimer -= dt;
+      if (this.magicEventTimer <= EPS && this.magicActionIndex < SPEARS_COUNT) {
+        this.stepMagicSpearFireIndex = this.magicActionIndex;
+        this.magicActionIndex += 1;
+        this.magicEventTimer = SPEARS_FIRE_INTERVAL_SEC;
+      }
+      this.phaseElapsed += dt;
+      const activeDur = (SPEARS_COUNT - 1) * SPEARS_FIRE_INTERVAL_SEC + 0.16;
+      if (this.phaseElapsed >= activeDur - EPS) {
+        this.simplePhase = 'RECOVERY';
+        this.phaseElapsed = 0;
+      }
+      return;
+    }
+    this.phaseElapsed += dt;
+    if (this.phaseElapsed >= SPEARS_RECOVERY_SEC - EPS) {
+      this.enterNeutral();
+    }
+  }
+
+  private updateMagicPillars(dt: number, playerPos: Vec3): void {
+    this.faceTarget(playerPos, dt, 5);
+    if (this.simplePhase === 'WINDUP') {
+      this.phaseElapsed += dt;
+      if (this.phaseElapsed >= PILLARS_CAST_SEC - EPS) {
+        this.simplePhase = 'ACTIVE';
+        this.phaseElapsed = 0;
+        this.magicActionIndex = 0;
+        this.magicEventTimer = 0;
+      }
+      return;
+    }
+    if (this.simplePhase === 'ACTIVE') {
+      this.magicEventTimer -= dt;
+      if (this.magicEventTimer <= EPS && this.magicActionIndex < PILLARS_COUNT) {
+        this.stepMagicPillarSpawnTriggered = true;
+        this.magicActionIndex += 1;
+        this.magicEventTimer = PILLARS_SPAWN_INTERVAL_SEC;
+      }
+      this.phaseElapsed += dt;
+      const activeDur = (PILLARS_COUNT - 1) * PILLARS_SPAWN_INTERVAL_SEC + 0.14;
+      if (this.phaseElapsed >= activeDur - EPS) {
+        this.simplePhase = 'RECOVERY';
+        this.phaseElapsed = 0;
+      }
+      return;
+    }
+    this.phaseElapsed += dt;
+    if (this.phaseElapsed >= PILLARS_RECOVERY_SEC - EPS) {
+      this.enterNeutral();
+    }
+  }
+
+  private updatePhase2Transition(dt: number): void {
+    if (this.simplePhase === 'WINDUP') {
+      this.phaseElapsed += dt;
+      if (this.phaseElapsed >= P2_TRANS_WINDUP_SEC - EPS) {
+        this.simplePhase = 'ACTIVE';
+        this.phaseElapsed = 0;
+        this.stepPhase2BlastTriggered = true;
+        this.spawnActiveHit(
+          'PHASE2_TRANSITION',
+          P2_TRANS_DAMAGE,
+          P2_TRANS_KNOCKBACK,
+          65,
+          true,
+          P2_TRANS_RADIUS,
+          360,
+        );
+      }
+      return;
+    }
+    if (this.simplePhase === 'ACTIVE') {
+      this.phaseElapsed += dt;
+      if (this.phaseElapsed >= P2_TRANS_BLAST_SEC - EPS) {
+        this.simplePhase = 'RECOVERY';
+        this.phaseElapsed = 0;
+        this.hasActiveHit = false;
+        this.activeHitSnapshot = null;
+      }
+      return;
+    }
+    this.phaseElapsed += dt;
+    if (this.phaseElapsed >= P2_TRANS_RECOVERY_SEC - EPS) {
+      this.enterNeutral();
     }
   }
 
@@ -1224,6 +1536,37 @@ export class BossAI {
     if (this.activeAttack === 'DOUBLE_SLASH') {
       return clamp(this.attackElapsed / DOUBLE_TOTAL_SEC, 0, 1);
     }
+    if (this.activeAttack === 'BACKSTEP_RETREAT') {
+      const dur = this.simplePhase === 'ACTIVE' ? BACKSTEP_DURATION_SEC : BACKSTEP_LAND_SEC;
+      return clamp(this.phaseElapsed / Math.max(1e-4, dur), 0, 1);
+    }
+    if (this.activeAttack === 'MAGIC_SPEARS') {
+      const dur =
+        this.simplePhase === 'WINDUP'
+          ? SPEARS_CAST_SEC
+          : this.simplePhase === 'ACTIVE'
+            ? (SPEARS_COUNT - 1) * SPEARS_FIRE_INTERVAL_SEC + 0.16
+            : SPEARS_RECOVERY_SEC;
+      return clamp(this.phaseElapsed / Math.max(1e-4, dur), 0, 1);
+    }
+    if (this.activeAttack === 'MAGIC_PILLARS') {
+      const dur =
+        this.simplePhase === 'WINDUP'
+          ? PILLARS_CAST_SEC
+          : this.simplePhase === 'ACTIVE'
+            ? (PILLARS_COUNT - 1) * PILLARS_SPAWN_INTERVAL_SEC + 0.14
+            : PILLARS_RECOVERY_SEC;
+      return clamp(this.phaseElapsed / Math.max(1e-4, dur), 0, 1);
+    }
+    if (this.activeAttack === 'PHASE2_TRANSITION') {
+      const dur =
+        this.simplePhase === 'WINDUP'
+          ? P2_TRANS_WINDUP_SEC
+          : this.simplePhase === 'ACTIVE'
+            ? P2_TRANS_BLAST_SEC
+            : P2_TRANS_RECOVERY_SEC;
+      return clamp(this.phaseElapsed / Math.max(1e-4, dur), 0, 1);
+    }
     return 0;
   }
 
@@ -1256,22 +1599,18 @@ export class BossAI {
       return 'LUNGE';
     }
 
-    if (this.activeAttack === 'CLOSE_SWIPE') {
-      if (this.simplePhase === 'ACTIVE') return 'SWIPE';
-      if (this.simplePhase === 'RECOVERY') return 'RECOVERY';
-      return 'WINDUP';
+    if (this.activeAttack === 'CLOSE_SWIPE' || this.activeAttack === 'DOUBLE_SLASH') {
+      // Close-range attacks use armored fists; the leather belt hangs slack in hand.
+      return 'IDLE';
     }
 
-    if (this.activeAttack === 'DOUBLE_SLASH') {
-      if (this.attackElapsed >= DOUBLE_HIT2_END - EPS) return 'RECOVERY';
-      const inActive1 =
-        this.attackElapsed >= DOUBLE_HIT1_START - EPS &&
-        this.attackElapsed < DOUBLE_HIT1_END - EPS;
-      const inActive2 =
-        this.attackElapsed >= DOUBLE_HIT2_START - EPS &&
-        this.attackElapsed < DOUBLE_HIT2_END - EPS;
-      if (inActive1 || inActive2) return 'SWIPE';
-      return 'WINDUP';
+    if (
+      this.activeAttack === 'BACKSTEP_RETREAT' ||
+      this.activeAttack === 'MAGIC_SPEARS' ||
+      this.activeAttack === 'MAGIC_PILLARS' ||
+      this.activeAttack === 'PHASE2_TRANSITION'
+    ) {
+      return 'IDLE';
     }
 
     return 'IDLE';
@@ -1319,6 +1658,12 @@ export class BossAI {
       beltStrikeTriggered: this.stepBeltStrikeTriggered,
       healPunishTriggered,
       staggeredThisStep,
+      backstepTriggered: this.stepBackstepTriggered,
+      fistSwingTriggered: this.stepFistSwingTriggered,
+      magicCastTriggered: this.stepMagicCastTriggered,
+      magicSpearFireIndex: this.stepMagicSpearFireIndex,
+      magicPillarSpawnTriggered: this.stepMagicPillarSpawnTriggered,
+      phase2BlastTriggered: this.stepPhase2BlastTriggered,
     };
   }
 }

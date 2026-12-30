@@ -183,6 +183,43 @@ export const BOSS_CONSTANTS = Object.freeze({
     MIN_DIST: 10,
     DAMAGE: 30,
   }),
+  BACKSTEP: Object.freeze({
+    CHANCE_AFTER_MELEE: 0.45,
+    MAX_TRIGGER_DIST: 4.8,
+    DISTANCE: 4.6,
+    DURATION_SEC: 0.42,
+    LAND_SEC: 0.22,
+  }),
+  MAGIC_SPEARS: Object.freeze({
+    COUNT: 3,
+    CAST_SEC: 0.72,
+    FIRE_INTERVAL_SEC: 0.45,
+    RECOVERY_SEC: 0.65,
+    DAMAGE: 22,
+    SPEED: 13.5,
+    HOMING_SEC: 0.55,
+    HOMING_TURN_RATE: 2.3,
+    HIT_RADIUS: 0.65,
+    MAX_LIFE_SEC: 3.2,
+  }),
+  MAGIC_PILLARS: Object.freeze({
+    COUNT: 3,
+    CAST_SEC: 0.58,
+    SPAWN_INTERVAL_SEC: 0.38,
+    TELEGRAPH_SEC: 0.85,
+    ERUPT_SEC: 0.42,
+    RADIUS: 2.0,
+    DAMAGE: 32,
+    RECOVERY_SEC: 0.75,
+  }),
+  PHASE2_TRANSITION: Object.freeze({
+    WINDUP_SEC: 0.68,
+    BLAST_SEC: 0.16,
+    RECOVERY_SEC: 0.46,
+    RADIUS: 6.2,
+    DAMAGE: 22,
+    KNOCKBACK: 9.5,
+  }),
 } as const);
 
 export const VISUAL_CONSTANTS = Object.freeze({

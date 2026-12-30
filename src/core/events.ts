@@ -28,6 +28,12 @@ export interface GameEventMap {
     readonly soulsAwarded: number;
   };
   BOSS_PHASE_2: { readonly hp: number; readonly maxHp: number };
+  BOSS_PHASE_2_BLAST: { readonly position: Vec3; readonly radius: number };
+  BOSS_MAGIC_CAST: { readonly kind: 'spears' | 'pillars'; readonly position: Vec3 };
+  BOSS_MAGIC_SPEAR_FIRE: { readonly position: Vec3; readonly index: number };
+  BOSS_MAGIC_PILLAR_ERUPT: { readonly position: Vec3 };
+  BOSS_FIST_SWING: { readonly isHeavy: boolean; readonly position: Vec3 };
+  BOSS_BACKSTEP: { readonly position: Vec3 };
   BOSS_BELT_HOLD_START: { readonly holdSec: number; readonly phase: 1 | 2 };
   BOSS_BELT_SNAP_TELL: { readonly phase: 1 | 2 };
   BOSS_BELT_STRIKE: { readonly phase: 1 | 2; readonly isReverse: boolean };
