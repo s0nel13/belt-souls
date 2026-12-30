@@ -110,7 +110,17 @@ export class BossMeshRig {
   private gltfActionKey = '';
   private gltfRightHand: THREE.Object3D | null = null;
   private gltfLeftSwordSocket: THREE.Group | null = null;
+  private gltfSpine01: THREE.Object3D | null = null;
+  private gltfSpine02: THREE.Object3D | null = null;
+  private gltfLeftArm: THREE.Object3D | null = null;
+  private gltfLeftForeArm: THREE.Object3D | null = null;
+  private gltfLeftHand: THREE.Object3D | null = null;
   private readonly scratchScale = new THREE.Vector3();
+  private readonly vAxisWorld = new THREE.Vector3();
+  private readonly qRoot = new THREE.Quaternion();
+  private readonly qParentInv = new THREE.Quaternion();
+  private readonly qBoneWorld = new THREE.Quaternion();
+  private readonly qDelta = new THREE.Quaternion();
   private gltfBeltPhase: BeltSlamPhase = 'NONE';
   private readonly gltfFlashTargets: FlashTarget[] = [];
   private readonly gltfMaterials: GltfMaterialState[] = [];
@@ -227,6 +237,11 @@ export class BossMeshRig {
     this.group.add(rig.root);
 
     this.gltfRightHand = rig.findBone(['RightHand', 'hand.R', 'DEF-hand.R', 'handslot.r']);
+    this.gltfSpine01 = rig.findBone(['Spine01', 'Spine1', 'mixamorig:Spine1']);
+    this.gltfSpine02 = rig.findBone(['Spine02', 'Spine2', 'mixamorig:Spine2']);
+    this.gltfLeftArm = rig.findBone(['LeftArm', 'upperarm.L', 'mixamorig:LeftArm']);
+    this.gltfLeftForeArm = rig.findBone(['LeftForeArm', 'forearm.L', 'mixamorig:LeftForeArm']);
+    this.gltfLeftHand = rig.findBone(['LeftHand', 'hand.L', 'DEF-hand.L', 'handslot.l']);
 
     // Mount the 2.1m dark-steel executioner cleaver to a counter-scaled socket on LeftHand.
     const leftHand = rig.findBone(['LeftHand', 'hand.L', 'DEF-hand.L', 'handslot.l']);
@@ -1260,6 +1275,11 @@ export class BossMeshRig {
     this.gltfAction = null;
     this.gltfActionKey = '';
     this.gltfRightHand = null;
+    this.gltfSpine01 = null;
+    this.gltfSpine02 = null;
+    this.gltfLeftArm = null;
+    this.gltfLeftForeArm = null;
+    this.gltfLeftHand = null;
     this.gltfBeltPhase = 'NONE';
     this.gltfFlashTargets.length = 0;
     this.gltfMaterials.length = 0;
@@ -1310,24 +1330,14 @@ export class BossMeshRig {
       } else if (activeAttack === 'PUNISH_WHIP_LUNGE' || activeAttack === 'GAP_CLOSER') {
         candidates = ['Sprint_Loop', 'Sword_Attack'];
         key = `ATTACK:${activeAttack}`;
-      } else if (activeAttack === 'CLOSE_SWIPE') {
-        candidates = ['Punch_Cross', 'Punch_Jab'];
-        loop = false;
-        clampAtEnd = true;
-        actionTimeScale = 1.25;
-        key = 'ATTACK:CLOSE_FIST';
-      } else if (activeAttack === 'DOUBLE_SLASH') {
-        if (progress < 0.44) {
-          candidates = ['Punch_Jab', 'Punch_Cross'];
-          actionTimeScale = 1.35;
-          key = 'ATTACK:FIST_COMBO_1';
-        } else {
-          candidates = ['Punch_Cross', 'Punch_Jab'];
-          actionTimeScale = 1.25;
-          key = 'ATTACK:FIST_COMBO_2';
-        }
-        loop = false;
-        clampAtEnd = true;
+      } else if (
+        activeAttack === 'CLOSE_SWIPE' ||
+        activeAttack === 'DOUBLE_SLASH' ||
+        activeAttack === 'CLEAVER_FINISHER'
+      ) {
+        // Use idle stance legs/breathing and drive real sweeping sword slashes on LeftArm bones.
+        candidates = ['Sword_Idle', 'Idle_Loop'];
+        key = 'ATTACK:CLEAVER_STANCE';
       } else if (activeAttack === 'BACKSTEP_RETREAT') {
         candidates = ['Sword_Idle', 'Idle_Loop'];
         key = 'ATTACK:BACKSTEP';
@@ -1493,11 +1503,188 @@ export class BossMeshRig {
     }
 
     rig.mixer.update(step);
+    // Apply exact model-space sweeping sword slashes on the LeftHand executioner cleaver.
+    if (
+      state === 'ATTACK' &&
+      (activeAttack === 'CLOSE_SWIPE' ||
+        activeAttack === 'DOUBLE_SLASH' ||
+        activeAttack === 'CLEAVER_FINISHER')
+    ) {
+      this.applyCleaverSlashPose(rig.root, activeAttack, progress);
+    }
     this.applyGltfMaterials(p2Blend, healFlash, chargeGlow);
     // Ignite the executioner cleaver's etched crimson rune brightly in Phase 2 and on swings.
     const runeTarget = 0.2 + p2Blend * 2.1 + chargeGlow * 0.9 + healFlash * 1.4;
     this.leftBladeRuneMaterial.emissiveIntensity = runeTarget;
     void this.gltfLeftSwordSocket;
+  }
+
+  private applyModelDeltaRotation(
+    bone: THREE.Object3D | null,
+    root: THREE.Object3D,
+    ax: number,
+    ay: number,
+    az: number,
+    angle: number,
+  ): void {
+    if (!bone || !Number.isFinite(angle) || Math.abs(angle) < 1e-4) return;
+    root.updateMatrixWorld(true);
+    root.getWorldQuaternion(this.qRoot);
+    this.vAxisWorld.set(ax, ay, az);
+    if (this.vAxisWorld.lengthSq() < 1e-6) return;
+    this.vAxisWorld.normalize().applyQuaternion(this.qRoot);
+    this.qDelta.setFromAxisAngle(this.vAxisWorld, angle);
+    bone.getWorldQuaternion(this.qBoneWorld);
+    if (bone.parent) {
+      bone.parent.getWorldQuaternion(this.qParentInv).invert();
+    } else {
+      this.qParentInv.identity();
+    }
+    bone.quaternion.copy(this.qParentInv).multiply(this.qDelta).multiply(this.qBoneWorld);
+    bone.updateMatrixWorld(true);
+  }
+
+  private applyCleaverSlashPose(
+    root: THREE.Object3D,
+    attack: 'CLOSE_SWIPE' | 'DOUBLE_SLASH' | 'CLEAVER_FINISHER',
+    rawP: number,
+  ): void {
+    const p = clamp(rawP, 0, 1);
+    let spine1Y = 0;
+    let spine1X = 0;
+    let spine2Y = 0;
+    let spine2X = 0;
+    let armY = 0;
+    let armX = 0;
+    let armZ = 0;
+    let foreX = 0;
+    let handY = 0;
+
+    if (attack === 'CLOSE_SWIPE') {
+      // Wide left-to-right horizontal executioner cleave.
+      if (p < 0.34) {
+        const k = ease01(p / 0.34);
+        spine1Y = lerp(0, 0.2, k);
+        spine2Y = lerp(0, 0.38, k);
+        armY = lerp(0, 1.15, k);
+        armX = lerp(0, -0.78, k);
+        armZ = lerp(0, 0.35, k);
+        foreX = lerp(0, -0.5, k);
+        handY = lerp(0, 0.25, k);
+      } else if (p < 0.54) {
+        const k = ease01((p - 0.34) / 0.2);
+        spine1Y = lerp(0.2, -0.25, k);
+        spine2Y = lerp(0.38, -0.55, k);
+        spine2X = lerp(0, 0.22, k);
+        armY = lerp(1.15, -1.4, k);
+        armX = lerp(-0.78, -0.45, k);
+        armZ = lerp(0.35, -0.15, k);
+        foreX = lerp(-0.5, -0.1, k);
+        handY = lerp(0.25, -0.35, k);
+      } else {
+        const k = ease01((p - 0.54) / 0.46);
+        spine1Y = lerp(-0.25, 0, k);
+        spine2Y = lerp(-0.55, 0, k);
+        spine2X = lerp(0.22, 0, k);
+        armY = lerp(-1.4, 0, k);
+        armX = lerp(-0.45, 0, k);
+        armZ = lerp(-0.15, 0, k);
+        foreX = lerp(-0.1, 0, k);
+        handY = lerp(-0.35, 0, k);
+      }
+    } else if (attack === 'DOUBLE_SLASH') {
+      // Hit 1: wide horizontal cleave; Hit 2: diagonal upward backhand return.
+      if (p < 0.26) {
+        const k = ease01(p / 0.26);
+        spine1Y = lerp(0, 0.22, k);
+        spine2Y = lerp(0, 0.4, k);
+        armY = lerp(0, 1.18, k);
+        armX = lerp(0, -0.78, k);
+        armZ = lerp(0, 0.38, k);
+        foreX = lerp(0, -0.48, k);
+      } else if (p < 0.42) {
+        const k = ease01((p - 0.26) / 0.16);
+        spine1Y = lerp(0.22, -0.26, k);
+        spine2Y = lerp(0.4, -0.56, k);
+        spine2X = lerp(0, 0.2, k);
+        armY = lerp(1.18, -1.42, k);
+        armX = lerp(-0.78, -0.38, k);
+        armZ = lerp(0.38, -0.2, k);
+        foreX = lerp(-0.48, -0.08, k);
+      } else if (p < 0.62) {
+        const k = ease01((p - 0.42) / 0.2);
+        spine1Y = lerp(-0.26, -0.28, k);
+        spine2Y = lerp(-0.56, -0.62, k);
+        spine2X = lerp(0.2, 0.12, k);
+        armY = lerp(-1.42, -1.52, k);
+        armX = lerp(-0.38, -0.22, k);
+        armZ = lerp(-0.2, -0.32, k);
+        foreX = lerp(-0.08, -0.35, k);
+      } else if (p < 0.78) {
+        const k = ease01((p - 0.62) / 0.16);
+        spine1Y = lerp(-0.28, 0.24, k);
+        spine2Y = lerp(-0.62, 0.48, k);
+        spine2X = lerp(0.12, -0.08, k);
+        armY = lerp(-1.52, 1.32, k);
+        armX = lerp(-0.22, -1.05, k);
+        armZ = lerp(-0.32, 0.42, k);
+        foreX = lerp(-0.35, -0.15, k);
+      } else {
+        const k = ease01((p - 0.78) / 0.22);
+        spine1Y = lerp(0.24, 0, k);
+        spine2Y = lerp(0.48, 0, k);
+        spine2X = lerp(-0.08, 0, k);
+        armY = lerp(1.32, 0, k);
+        armX = lerp(-1.05, 0, k);
+        armZ = lerp(0.42, 0, k);
+        foreX = lerp(-0.15, 0, k);
+      }
+    } else {
+      // CLEAVER_FINISHER: brutal overhead hoist -> slam blade straight into cobblestones.
+      if (p < 0.34) {
+        const k = ease01(p / 0.34);
+        spine1X = lerp(0, -0.12, k);
+        spine2X = lerp(0, -0.2, k);
+        armX = lerp(0, -2.18, k);
+        armY = lerp(0, 0.25, k);
+        armZ = lerp(0, -0.22, k);
+        foreX = lerp(0, -0.45, k);
+      } else if (p < 0.46) {
+        const k = ease01((p - 0.34) / 0.12);
+        spine1X = lerp(-0.12, 0.22, k);
+        spine2X = lerp(-0.2, 0.38, k);
+        armX = lerp(-2.18, -0.15, k);
+        armY = lerp(0.25, -0.15, k);
+        armZ = lerp(-0.22, 0.12, k);
+        foreX = lerp(-0.45, -0.05, k);
+      } else if (p < 0.62) {
+        // Brief heavy embedded pause in the stone.
+        spine1X = 0.22;
+        spine2X = 0.38;
+        armX = -0.15;
+        armY = -0.15;
+        armZ = 0.12;
+        foreX = -0.05;
+      } else {
+        const k = ease01((p - 0.62) / 0.38);
+        spine1X = lerp(0.22, 0, k);
+        spine2X = lerp(0.38, 0, k);
+        armX = lerp(-0.15, 0, k);
+        armY = lerp(-0.15, 0, k);
+        armZ = lerp(0.12, 0, k);
+        foreX = lerp(-0.05, 0, k);
+      }
+    }
+
+    this.applyModelDeltaRotation(this.gltfSpine01, root, 0, 1, 0, spine1Y);
+    this.applyModelDeltaRotation(this.gltfSpine01, root, 1, 0, 0, spine1X);
+    this.applyModelDeltaRotation(this.gltfSpine02, root, 0, 1, 0, spine2Y);
+    this.applyModelDeltaRotation(this.gltfSpine02, root, 1, 0, 0, spine2X);
+    this.applyModelDeltaRotation(this.gltfLeftArm, root, 0, 1, 0, armY);
+    this.applyModelDeltaRotation(this.gltfLeftArm, root, 1, 0, 0, armX);
+    this.applyModelDeltaRotation(this.gltfLeftArm, root, 0, 0, 1, armZ);
+    this.applyModelDeltaRotation(this.gltfLeftForeArm, root, 1, 0, 0, foreX);
+    this.applyModelDeltaRotation(this.gltfLeftHand, root, 0, 1, 0, handY);
   }
 
   private applyGltfMaterials(p2Blend: number, healFlash: number, chargeGlow = 0): void {

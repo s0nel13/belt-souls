@@ -612,6 +612,16 @@ export class Boss {
         isReverse: result.beltStrikeTriggered.isReverse,
       });
     }
+    if (result.cleaverGroundSlamTriggered) {
+      const fx = this.ai.position.x + Math.sin(this.ai.yaw) * 2.6;
+      const fz = this.ai.position.z + Math.cos(this.ai.yaw) * 2.6;
+      this.scratchVfxPos.set(fx, 0.08, fz);
+      this.pools.spawnDust(this.scratchVfxPos, 16, 2.0);
+      this.pools.spawnSparks(this.scratchVfxPos, 22, 0xffaa48);
+      this.events.emit('BOSS_CLEAVER_SLAM', {
+        position: { x: fx, y: 0, z: fz },
+      });
+    }
     if (result.fistSwingTriggered) {
       this.events.emit('BOSS_FIST_SWING', {
         isHeavy: result.fistSwingTriggered.isHeavy,
