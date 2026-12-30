@@ -349,9 +349,10 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
       colliders.fogGateClosed = true;
       resolveCircleMovement(currentPos, desiredPos, radius, colliders, out);
       colliders.fogGateClosed = prevClosed;
-      return;
+    } else {
+      resolveCircleMovement(currentPos, desiredPos, radius, colliders, out);
     }
-    resolveCircleMovement(currentPos, desiredPos, radius, colliders, out);
+    this.level.resolveDestructibleProps(out, radius);
   };
 
   private readonly clampCameraFn: CameraClampFn = (origin, desired, out) => {

@@ -420,6 +420,45 @@ describe('World colliders', () => {
     expect(out.x).toBeGreaterThan(pillar.x);
   });
 
+  it('blocks movement through gothic statues, gravestones, and courtyard arch piers', () => {
+    const colliders = createRoadWorldColliders();
+    const out: Vec3 = { x: 0, y: 0, z: 0 };
+
+    // Gothic statue at (-5.8, 2.5).
+    resolveCircleMovement(
+      { x: -3.8, y: 0, z: 2.5 },
+      { x: -5.8, y: 0, z: 2.5 },
+      PLAYER_CONSTANTS.RADIUS,
+      colliders,
+      out,
+    );
+    expect(Math.hypot(out.x - -5.8, out.z - 2.5)).toBeGreaterThanOrEqual(
+      0.78 + PLAYER_CONSTANTS.RADIUS - 1e-3,
+    );
+
+    // Roadside gravestone at (-6.0, -4.2).
+    resolveCircleMovement(
+      { x: -4.8, y: 0, z: -4.2 },
+      { x: -6.0, y: 0, z: -4.2 },
+      PLAYER_CONSTANTS.RADIUS,
+      colliders,
+      out,
+    );
+    expect(Math.hypot(out.x - -6.0, out.z - -4.2)).toBeGreaterThanOrEqual(
+      0.36 + PLAYER_CONSTANTS.RADIUS - 1e-3,
+    );
+
+    // Courtyard gothic arch pier at x [-9.06, -7.77], z [-32.02, -31.18].
+    resolveCircleMovement(
+      { x: -8.4, y: 0, z: -29.8 },
+      { x: -8.4, y: 0, z: -32.2 },
+      PLAYER_CONSTANTS.RADIUS,
+      colliders,
+      out,
+    );
+    expect(out.z).toBeGreaterThanOrEqual(-31.18 + PLAYER_CONSTANTS.RADIUS - 1e-3);
+  });
+
   it('keeps a player inside the circular 18m arena wall and guards NaN', () => {
     const colliders = createRoadWorldColliders();
     colliders.fogGateClosed = true;

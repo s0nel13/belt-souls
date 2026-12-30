@@ -70,6 +70,54 @@ const ROAD_AABBS: readonly AABBCollider[] = Object.freeze([
   // Vestibule side walls leading to the arena.
   Object.freeze({ minX: -4.1, maxX: -3.1, minZ: -90.5, maxZ: -88, maxY: 2.8 }),
   Object.freeze({ minX: 3.1, maxX: 4.1, minZ: -90.5, maxZ: -88, maxY: 2.8 }),
+
+  // Courtyard gothic arch piers (z = -31.6, -56.4; sx = 1.85, sz = 1.5).
+  Object.freeze({ minX: -9.06, maxX: -7.77, minZ: -32.02, maxZ: -31.18, maxY: 4.2 }),
+  Object.freeze({ minX: 7.77, maxX: 9.06, minZ: -32.02, maxZ: -31.18, maxY: 4.2 }),
+  Object.freeze({ minX: -9.06, maxX: -7.77, minZ: -56.82, maxZ: -55.98, maxY: 4.2 }),
+  Object.freeze({ minX: 7.77, maxX: 9.06, minZ: -56.82, maxZ: -55.98, maxY: 4.2 }),
+
+  // Bridge gothic arch piers (z = -64.5, -73.5, -82.5; sx = 0.96, sz = 1.2).
+  Object.freeze({ minX: -4.7, maxX: -4.03, minZ: -64.83, maxZ: -64.17, maxY: 3.4 }),
+  Object.freeze({ minX: 4.03, maxX: 4.7, minZ: -64.83, maxZ: -64.17, maxY: 3.4 }),
+  Object.freeze({ minX: -4.7, maxX: -4.03, minZ: -73.83, maxZ: -73.17, maxY: 3.4 }),
+  Object.freeze({ minX: 4.03, maxX: 4.7, minZ: -73.83, maxZ: -73.17, maxY: 3.4 }),
+  Object.freeze({ minX: -4.7, maxX: -4.03, minZ: -82.83, maxZ: -82.17, maxY: 3.4 }),
+  Object.freeze({ minX: 4.03, maxX: 4.7, minZ: -82.83, maxZ: -82.17, maxY: 3.4 }),
+
+  // Interior engaged brick buttresses along plaza (x = ±7), Zone 1 (x = ±5), courtyard (x = ±9), back wall (z = 8).
+  Object.freeze({ minX: 6.79, maxX: 7.0, minZ: -7.9, maxZ: -7.1, maxY: 3.0 }),
+  Object.freeze({ minX: 6.79, maxX: 7.0, minZ: -3.4, maxZ: -2.6, maxY: 3.0 }),
+  Object.freeze({ minX: 6.79, maxX: 7.0, minZ: 1.1, maxZ: 1.9, maxY: 3.0 }),
+  Object.freeze({ minX: 6.79, maxX: 7.0, minZ: 5.6, maxZ: 6.4, maxY: 3.0 }),
+  Object.freeze({ minX: -7.0, maxX: -6.79, minZ: -7.9, maxZ: -7.1, maxY: 3.0 }),
+  Object.freeze({ minX: -7.0, maxX: -6.79, minZ: -3.4, maxZ: -2.6, maxY: 3.0 }),
+  Object.freeze({ minX: -7.0, maxX: -6.79, minZ: 1.1, maxZ: 1.9, maxY: 3.0 }),
+  Object.freeze({ minX: -7.0, maxX: -6.79, minZ: 5.6, maxZ: 6.4, maxY: 3.0 }),
+  Object.freeze({ minX: 4.79, maxX: 5.0, minZ: -12.9, maxZ: -12.1, maxY: 3.0 }),
+  Object.freeze({ minX: 4.79, maxX: 5.0, minZ: -17.4, maxZ: -16.6, maxY: 3.0 }),
+  Object.freeze({ minX: 4.79, maxX: 5.0, minZ: -21.9, maxZ: -21.1, maxY: 3.0 }),
+  Object.freeze({ minX: 4.79, maxX: 5.0, minZ: -26.4, maxZ: -25.6, maxY: 3.0 }),
+  Object.freeze({ minX: 4.79, maxX: 5.0, minZ: -29.2, maxZ: -28.4, maxY: 3.0 }),
+  Object.freeze({ minX: -5.0, maxX: -4.79, minZ: -12.9, maxZ: -12.1, maxY: 3.0 }),
+  Object.freeze({ minX: -5.0, maxX: -4.79, minZ: -17.4, maxZ: -16.6, maxY: 3.0 }),
+  Object.freeze({ minX: -5.0, maxX: -4.79, minZ: -21.9, maxZ: -21.1, maxY: 3.0 }),
+  Object.freeze({ minX: -5.0, maxX: -4.79, minZ: -26.4, maxZ: -25.6, maxY: 3.0 }),
+  Object.freeze({ minX: -5.0, maxX: -4.79, minZ: -29.2, maxZ: -28.4, maxY: 3.0 }),
+  Object.freeze({ minX: 8.79, maxX: 9.0, minZ: -32.4, maxZ: -31.6, maxY: 3.2 }),
+  Object.freeze({ minX: 8.79, maxX: 9.0, minZ: -38.9, maxZ: -38.1, maxY: 3.2 }),
+  Object.freeze({ minX: 8.79, maxX: 9.0, minZ: -45.4, maxZ: -44.6, maxY: 3.2 }),
+  Object.freeze({ minX: 8.79, maxX: 9.0, minZ: -51.9, maxZ: -51.1, maxY: 3.2 }),
+  Object.freeze({ minX: 8.79, maxX: 9.0, minZ: -56.9, maxZ: -56.1, maxY: 3.2 }),
+  Object.freeze({ minX: -9.0, maxX: -8.79, minZ: -32.4, maxZ: -31.6, maxY: 3.2 }),
+  Object.freeze({ minX: -9.0, maxX: -8.79, minZ: -38.9, maxZ: -38.1, maxY: 3.2 }),
+  Object.freeze({ minX: -9.0, maxX: -8.79, minZ: -45.4, maxZ: -44.6, maxY: 3.2 }),
+  Object.freeze({ minX: -9.0, maxX: -8.79, minZ: -51.9, maxZ: -51.1, maxY: 3.2 }),
+  Object.freeze({ minX: -9.0, maxX: -8.79, minZ: -56.9, maxZ: -56.1, maxY: 3.2 }),
+  Object.freeze({ minX: -6.4, maxX: -5.6, minZ: 7.79, maxZ: 8.0, maxY: 4.2 }),
+  Object.freeze({ minX: -2.4, maxX: -1.6, minZ: 7.79, maxZ: 8.0, maxY: 4.2 }),
+  Object.freeze({ minX: 1.6, maxX: 2.4, minZ: 7.79, maxZ: 8.0, maxY: 4.2 }),
+  Object.freeze({ minX: 5.6, maxX: 6.4, minZ: 7.79, maxZ: 8.0, maxY: 4.2 }),
 ]);
 
 const COURTYARD_PILLARS: readonly CylinderCollider[] = Object.freeze([
@@ -77,6 +125,54 @@ const COURTYARD_PILLARS: readonly CylinderCollider[] = Object.freeze([
   Object.freeze({ x: 6, z: -35.5, radius: 0.62, height: 4.6 }),
   Object.freeze({ x: -6, z: -52.5, radius: 0.62, height: 4.6 }),
   Object.freeze({ x: 6, z: -52.5, radius: 0.62, height: 4.6 }),
+]);
+
+// Solid non-pillar environmental props (kept separate from `colliders.cylinders`
+// so RoadToBossLevel never spawns extra stone pillars at these positions).
+const STATIC_PROP_CYLINDERS: readonly CylinderCollider[] = Object.freeze([
+  // Bonfire mound & weapon rack (both stay well inside their 2.6 m [E] prompt radius).
+  Object.freeze({ x: LEVEL_CONSTANTS.BONFIRE_POS.x, z: LEVEL_CONSTANTS.BONFIRE_POS.z, radius: 0.72, height: 1.2 }),
+  Object.freeze({ x: LEVEL_CONSTANTS.WEAPON_RACK_POS.x - 0.38, z: LEVEL_CONSTANTS.WEAPON_RACK_POS.z - 0.24, radius: 0.42, height: 1.6 }),
+  Object.freeze({ x: LEVEL_CONSTANTS.WEAPON_RACK_POS.x + 0.38, z: LEVEL_CONSTANTS.WEAPON_RACK_POS.z + 0.24, radius: 0.42, height: 1.6 }),
+
+  // 5 Gothic statues (3.1 m tall).
+  Object.freeze({ x: -5.8, z: 2.5, radius: 0.78, height: 3.1 }),
+  Object.freeze({ x: -7.8, z: -39, radius: 0.78, height: 3.1 }),
+  Object.freeze({ x: 7.8, z: -50, radius: 0.78, height: 3.1 }),
+  Object.freeze({ x: -7.2, z: -96.5, radius: 0.78, height: 3.1 }),
+  Object.freeze({ x: 7.2, z: -96.5, radius: 0.78, height: 3.1 }),
+
+  // 3 Brass candleholder clusters.
+  Object.freeze({ x: -5.0, z: 2.4, radius: 0.28, height: 0.6 }),
+  Object.freeze({ x: -7.0, z: -39, radius: 0.28, height: 0.6 }),
+  Object.freeze({ x: 7.0, z: -50, radius: 0.28, height: 0.6 }),
+
+  // 6 Iron braziers.
+  Object.freeze({ x: -7.5, z: -44, radius: 0.42, height: 1.5 }),
+  Object.freeze({ x: 3.6, z: -72, radius: 0.42, height: 1.5 }),
+  Object.freeze({ x: -3.8, z: -86.2, radius: 0.42, height: 1.5 }),
+  Object.freeze({ x: 3.8, z: -86.2, radius: 0.42, height: 1.5 }),
+  Object.freeze({ x: -5.2, z: -94.5, radius: 0.42, height: 1.5 }),
+  Object.freeze({ x: 5.2, z: -94.5, radius: 0.42, height: 1.5 }),
+
+  // 17 Roadside gravestones.
+  Object.freeze({ x: -6.0, z: -4.2, radius: 0.36, height: 1.15 }),
+  Object.freeze({ x: -6.2, z: -7.4, radius: 0.36, height: 1.15 }),
+  Object.freeze({ x: 6.1, z: -1.6, radius: 0.36, height: 1.15 }),
+  Object.freeze({ x: 6.0, z: -6.4, radius: 0.36, height: 1.15 }),
+  Object.freeze({ x: -4.35, z: -13.8, radius: 0.36, height: 1.15 }),
+  Object.freeze({ x: 4.4, z: -16.8, radius: 0.36, height: 1.15 }),
+  Object.freeze({ x: -4.3, z: -23.2, radius: 0.36, height: 1.15 }),
+  Object.freeze({ x: 4.35, z: -26.4, radius: 0.36, height: 1.15 }),
+  Object.freeze({ x: -4.35, z: -28.2, radius: 0.36, height: 1.15 }),
+  Object.freeze({ x: -8.35, z: -32.4, radius: 0.36, height: 1.15 }),
+  Object.freeze({ x: -8.1, z: -38.6, radius: 0.36, height: 1.15 }),
+  Object.freeze({ x: -8.3, z: -47.4, radius: 0.36, height: 1.15 }),
+  Object.freeze({ x: -7.85, z: -55.4, radius: 0.36, height: 1.15 }),
+  Object.freeze({ x: 8.25, z: -33.1, radius: 0.36, height: 1.15 }),
+  Object.freeze({ x: 7.9, z: -40.6, radius: 0.36, height: 1.15 }),
+  Object.freeze({ x: 8.3, z: -47.2, radius: 0.36, height: 1.15 }),
+  Object.freeze({ x: 7.85, z: -55.2, radius: 0.36, height: 1.15 }),
 ]);
 
 const ARENA_COLLIDER: ArenaCircleCollider = Object.freeze({
@@ -317,6 +413,16 @@ export function resolveCircleMovement(
         const cylinder = colliders.cylinders[i];
         if (!cylinder) continue;
         pushOutOfCylinder(x, z, safeRadius, cylinder);
+        if (scratchPoint.x !== x || scratchPoint.z !== z) {
+          x = scratchPoint.x;
+          z = scratchPoint.z;
+          changed = true;
+        }
+      }
+      for (let i = 0; i < STATIC_PROP_CYLINDERS.length; i++) {
+        const prop = STATIC_PROP_CYLINDERS[i];
+        if (!prop) continue;
+        pushOutOfCylinder(x, z, safeRadius, prop);
         if (scratchPoint.x !== x || scratchPoint.z !== z) {
           x = scratchPoint.x;
           z = scratchPoint.z;

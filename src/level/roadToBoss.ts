@@ -754,6 +754,36 @@ export class RoadToBossLevel {
     return hits;
   }
 
+  /**
+   * Push an entity circle out of every unbroken destructible crate or candelabra.
+   * Once smashed (`prop.broken === true`), entities can walk freely over debris.
+   */
+  resolveDestructibleProps(pos: Vec3, radius: number): void {
+    const safeRadius = Number.isFinite(radius) ? Math.max(0, radius) : 0;
+    let x = Number.isFinite(pos.x) ? pos.x : 0;
+    let z = Number.isFinite(pos.z) ? pos.z : 0;
+    for (let i = 0; i < this.props.length; i++) {
+      const prop = this.props[i];
+      if (!prop || prop.broken) continue;
+      const propRadius = prop.kind === 'crate' ? 0.56 : 0.32;
+      const minDist = safeRadius + propRadius;
+      const dx = x - prop.position.x;
+      const dz = z - prop.position.z;
+      const distSq = dx * dx + dz * dz;
+      if (distSq >= minDist * minDist - 1e-12) continue;
+      const dist = Math.sqrt(Math.max(0, distSq));
+      if (dist > 1e-6) {
+        x = prop.position.x + (dx / dist) * minDist;
+        z = prop.position.z + (dz / dist) * minDist;
+      } else {
+        x = prop.position.x + minDist;
+        z = prop.position.z;
+      }
+    }
+    if (Number.isFinite(x)) pos.x = x;
+    if (Number.isFinite(z)) pos.z = z;
+  }
+
   resetProps(): void {
     for (let i = 0; i < this.props.length; i++) {
       const prop = this.props[i];
