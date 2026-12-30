@@ -447,6 +447,9 @@ export class Boss {
     if (result.magicPillarSpawnTriggered) {
       this.magic.spawnPillar(playerPos);
     }
+    if (result.phase2BlastTriggered) {
+      this.magic.triggerPhase2Blast(this.ai.position);
+    }
     this.magic.update(
       step,
       this.ai.position,

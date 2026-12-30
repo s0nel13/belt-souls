@@ -33,6 +33,8 @@ const PILLAR_TELEGRAPH_SEC = BOSS_CONSTANTS.MAGIC_PILLARS.TELEGRAPH_SEC;
 const PILLAR_ERUPT_SEC = BOSS_CONSTANTS.MAGIC_PILLARS.ERUPT_SEC;
 const PILLAR_RADIUS = BOSS_CONSTANTS.MAGIC_PILLARS.RADIUS;
 const PILLAR_DAMAGE = BOSS_CONSTANTS.MAGIC_PILLARS.DAMAGE;
+const BLAST_RADIUS = BOSS_CONSTANTS.PHASE2_TRANSITION.RADIUS;
+const BLAST_DURATION_SEC = 0.62;
 
 const SPEAR_SHOULDER_OFFSETS: readonly Vec3[] = [
   { x: -1.15, y: 3.15, z: 0.25 },
@@ -162,6 +164,31 @@ void main() {
 }
 `;
 
+const BLAST_VERT = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+const BLAST_FRAG = /* glsl */ `
+uniform float uProgress;
+varying vec2 vUv;
+
+void main() {
+  float p = clamp(uProgress, 0.0, 1.0);
+  float r = length((vUv - 0.5) * 2.0);
+  float waveR = mix(0.08, 1.0, p);
+  float band = smoothstep(waveR - 0.2, waveR, r) * (1.0 - smoothstep(waveR, waveR + 0.06, r));
+  float innerGlow = (1.0 - smoothstep(0.0, waveR, r)) * (1.0 - p) * 0.45;
+  float alpha = clamp((band * 1.15 + innerGlow) * (1.0 - smoothstep(0.35, 1.0, p)), 0.0, 1.0);
+  if (alpha < 0.01) discard;
+  vec3 col = mix(vec3(0.75, 0.06, 0.08), vec3(1.8, 0.48, 0.16), band);
+  gl_FragColor = vec4(col, alpha);
+}
+`;
+
 export class BossMagicSystem {
   readonly group = new THREE.Group();
 
@@ -169,6 +196,10 @@ export class BossMagicSystem {
   private readonly pools: VfxPools;
   private readonly spears: SpearSlot[] = [];
   private readonly pillars: PillarSlot[] = [];
+  private readonly blastMesh: THREE.Mesh;
+  private readonly blastMat: THREE.ShaderMaterial;
+  private blastActive = false;
+  private blastElapsed = 0;
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly ownedMaterials: THREE.Material[] = [];
 
@@ -310,6 +341,60 @@ export class BossMagicSystem {
         sparkTimer: 0,
       });
     }
+
+    const blastGeo = new THREE.PlaneGeometry(BLAST_RADIUS * 2, BLAST_RADIUS * 2);
+    blastGeo.rotateX(-Math.PI / 2);
+    this.blastMat = new THREE.ShaderMaterial({
+      vertexShader: BLAST_VERT,
+      fragmentShader: BLAST_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      fog: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+      uniforms: { uProgress: { value: 0 } },
+    });
+    this.blastMesh = new THREE.Mesh(blastGeo, this.blastMat);
+    this.blastMesh.visible = false;
+    this.blastMesh.position.y = 0.06;
+    this.blastMesh.renderOrder = 4;
+    this.ownedGeometries.push(blastGeo);
+    this.ownedMaterials.push(this.blastMat);
+    this.group.add(this.blastMesh);
+  }
+
+  /** Trigger the crimson eclipse shockwave blast on entering Phase 2. */
+  triggerPhase2Blast(bossPos: Vec3): void {
+    this.blastActive = true;
+    this.blastElapsed = 0;
+    this.blastMesh.position.set(bossPos.x, 0.06, bossPos.z);
+    this.blastMesh.visible = true;
+    this.blastMat.uniforms['uProgress']!.value = 0;
+
+    this.scratchVfx.set(bossPos.x, 0.25, bossPos.z);
+    this.pools.spawnDust(this.scratchVfx, 28, 3.2);
+    this.pools.spawnSparks(this.scratchVfx, 34, 0xff421e);
+    this.pools.spawnEmbers(this.scratchVfx, 26);
+
+    const ringCount = 14;
+    for (let i = 0; i < ringCount; i++) {
+      const a = (i / ringCount) * Math.PI * 2;
+      this.scratchVfx.set(
+        bossPos.x + Math.sin(a) * 2.2,
+        0.12,
+        bossPos.z + Math.cos(a) * 2.2,
+      );
+      this.pools.spawnDust(this.scratchVfx, 2, 1.4);
+      this.pools.spawnSparks(this.scratchVfx, 2, 0xff6a2a);
+    }
+
+    this.events.emit('BOSS_PHASE_2_BLAST', {
+      position: { x: bossPos.x, y: bossPos.y, z: bossPos.z },
+      radius: BLAST_RADIUS,
+    });
   }
 
   /** Summon all 3 spears hovering above the boss's shoulders during cast windup. */
@@ -553,9 +638,22 @@ export class BossMagicSystem {
         slot.columnMesh.visible = false;
       }
     }
+
+    if (this.blastActive) {
+      this.blastElapsed += dt;
+      const p = clamp(this.blastElapsed / BLAST_DURATION_SEC, 0, 1);
+      this.blastMat.uniforms['uProgress']!.value = p;
+      if (this.blastElapsed >= BLAST_DURATION_SEC) {
+        this.blastActive = false;
+        this.blastMesh.visible = false;
+      }
+    }
   }
 
   reset(): void {
+    this.blastActive = false;
+    this.blastElapsed = 0;
+    this.blastMesh.visible = false;
     for (const slot of this.spears) {
       slot.state = 'IDLE';
       slot.mesh.visible = false;
