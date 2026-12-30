@@ -6,6 +6,7 @@ import {
   getFogGatePromptLabel,
   onBossFogGateEntered,
   onPlayerDiedToBoss,
+  onPlayerDiedToMob,
   onRoadMobKilled,
 } from '../src/combat/progression';
 
@@ -14,8 +15,7 @@ describe('boss fog gate mob-clear progression', () => {
     const state = createBossGateProgression();
     expect(state).toEqual({
       bossGateUnlocked: false,
-      bossDeathsAfterUnlock: 0,
-      killedMobsAfterUnlock: false,
+      consecutiveMobDeathsAfterUnlock: 0,
       skipMobsHintShown: false,
       pendingSkipHintOnRespawn: false,
     });
@@ -44,21 +44,12 @@ describe('boss fog gate mob-clear progression', () => {
     expect(canEnterBossFogGate(state, -3, false)).toBe(true);
     expect(getFogGatePromptLabel(state, Number.NaN, false)).toBe('Войти в туман');
     expect(getFogGatePromptLabel(state, -3, false)).toBe('Войти в туман');
-
-    const locked = createBossGateProgression();
-    locked.bossGateUnlocked = false;
-    // NaN sanitizes to 0 (treated as cleared); negative clamps to 0.
-    expect(canEnterBossFogGate(locked, Number.NaN, false)).toBe(true);
   });
 
   it('first-clear mob kill (alive = 0) reports justUnlockedFirstClear true', () => {
     const state = createBossGateProgression();
-    const result = onRoadMobKilled(state, 0);
-    expect(result).toEqual({ justUnlockedFirstClear: true, showSkipMobsHint: false });
-
-    // Remaining mobs alive does not report a first clear.
-    const more = onRoadMobKilled(state, 2);
-    expect(more).toEqual({ justUnlockedFirstClear: false, showSkipMobsHint: false });
+    expect(onRoadMobKilled(state, 0)).toEqual({ justUnlockedFirstClear: true });
+    expect(onRoadMobKilled(state, 2)).toEqual({ justUnlockedFirstClear: false });
   });
 
   it('entering the fog gate with alive = 0 permanently sets bossGateUnlocked even after mobs respawn', () => {
@@ -86,87 +77,80 @@ describe('boss fog gate mob-clear progression', () => {
     );
   });
 
-  describe('smart skip-mobs hint', () => {
-    it('Path A: die #1 -> re-kill mobs -> die #2 -> respawn hint appears once', () => {
+  describe('smart skip-mobs hint on 2 consecutive mob deaths after unlock', () => {
+    it('queues the hint on the 2nd consecutive mob death and consumes it once on respawn', () => {
       const state = createBossGateProgression();
       onBossFogGateEntered(state, 0, false);
-      expect(state.bossGateUnlocked).toBe(true);
 
-      onPlayerDiedToBoss(state);
-      expect(state.bossDeathsAfterUnlock).toBe(1);
+      onPlayerDiedToMob(state);
+      expect(state.consecutiveMobDeathsAfterUnlock).toBe(1);
+      expect(state.pendingSkipHintOnRespawn).toBe(false);
+      expect(consumeRespawnSkipHint(state)).toBe(false);
 
-      onRoadMobKilled(state, 0);
-      expect(state.killedMobsAfterUnlock).toBe(true);
-
-      onPlayerDiedToBoss(state);
-      expect(state.bossDeathsAfterUnlock).toBe(2);
+      onPlayerDiedToMob(state);
+      expect(state.consecutiveMobDeathsAfterUnlock).toBe(2);
       expect(state.pendingSkipHintOnRespawn).toBe(true);
 
       expect(consumeRespawnSkipHint(state)).toBe(true);
       expect(state.skipMobsHintShown).toBe(true);
       expect(state.pendingSkipHintOnRespawn).toBe(false);
 
-      // Never spams a second time.
-      expect(consumeRespawnSkipHint(state)).toBe(false);
-      onPlayerDiedToBoss(state);
-      expect(consumeRespawnSkipHint(state)).toBe(false);
-      const killAgain = onRoadMobKilled(state, 0);
-      expect(killAgain.showSkipMobsHint).toBe(false);
-    });
-
-    it('Path B: die #1 -> die #2 -> kill mob -> showSkipMobsHint true once', () => {
-      const state = createBossGateProgression();
-      onBossFogGateEntered(state, 0, false);
-
-      onPlayerDiedToBoss(state);
-      onPlayerDiedToBoss(state);
-      expect(state.bossDeathsAfterUnlock).toBe(2);
-      expect(state.pendingSkipHintOnRespawn).toBe(false);
-
-      const killResult = onRoadMobKilled(state, 0);
-      expect(killResult).toEqual({ justUnlockedFirstClear: false, showSkipMobsHint: true });
-      expect(state.skipMobsHintShown).toBe(true);
-      expect(state.pendingSkipHintOnRespawn).toBe(false);
-      expect(consumeRespawnSkipHint(state)).toBe(false);
-
       // Never spams again.
-      const secondKill = onRoadMobKilled(state, 0);
-      expect(secondKill.showSkipMobsHint).toBe(false);
-      onPlayerDiedToBoss(state);
+      expect(consumeRespawnSkipHint(state)).toBe(false);
+      onPlayerDiedToMob(state);
+      onPlayerDiedToMob(state);
       expect(consumeRespawnSkipHint(state)).toBe(false);
     });
 
-    it('does not trigger after only one boss death', () => {
+    it('never triggers from boss deaths and resets the mob-death streak on a boss death', () => {
       const state = createBossGateProgression();
       onBossFogGateEntered(state, 0, false);
+
       onPlayerDiedToBoss(state);
-      const result = onRoadMobKilled(state, 0);
-      expect(result.showSkipMobsHint).toBe(false);
+      onPlayerDiedToBoss(state);
       expect(state.pendingSkipHintOnRespawn).toBe(false);
       expect(consumeRespawnSkipHint(state)).toBe(false);
+
+      // 1 mob death, interrupted by a boss death -> streak resets to 0.
+      onPlayerDiedToMob(state);
+      expect(state.consecutiveMobDeathsAfterUnlock).toBe(1);
+      onPlayerDiedToBoss(state);
+      expect(state.consecutiveMobDeathsAfterUnlock).toBe(0);
+
+      // Next single mob death is #1 again (no hint yet).
+      onPlayerDiedToMob(state);
+      expect(state.consecutiveMobDeathsAfterUnlock).toBe(1);
+      expect(state.pendingSkipHintOnRespawn).toBe(false);
+
+      // 2nd consecutive mob death now queues the hint.
+      onPlayerDiedToMob(state);
+      expect(state.consecutiveMobDeathsAfterUnlock).toBe(2);
+      expect(state.pendingSkipHintOnRespawn).toBe(true);
+      expect(consumeRespawnSkipHint(state)).toBe(true);
     });
 
-    it('ignores boss deaths before the gate has been unlocked', () => {
+    it('ignores mob and boss deaths before the boss gate has been unlocked', () => {
       const state = createBossGateProgression();
+      onPlayerDiedToMob(state);
+      onPlayerDiedToMob(state);
+      onPlayerDiedToMob(state);
       onPlayerDiedToBoss(state);
-      onPlayerDiedToBoss(state);
-      onPlayerDiedToBoss(state);
-      expect(state.bossDeathsAfterUnlock).toBe(0);
+      expect(state.consecutiveMobDeathsAfterUnlock).toBe(0);
       expect(state.pendingSkipHintOnRespawn).toBe(false);
+      expect(consumeRespawnSkipHint(state)).toBe(false);
     });
   });
 
   it('fresh state after reload (F5) starts locked again', () => {
     const previous = createBossGateProgression();
     onBossFogGateEntered(previous, 0, false);
-    onPlayerDiedToBoss(previous);
-    onPlayerDiedToBoss(previous);
+    onPlayerDiedToMob(previous);
+    onPlayerDiedToMob(previous);
     expect(previous.bossGateUnlocked).toBe(true);
 
     const reloaded = createBossGateProgression();
     expect(reloaded.bossGateUnlocked).toBe(false);
-    expect(reloaded.bossDeathsAfterUnlock).toBe(0);
-    expect(reloaded.killedMobsAfterUnlock).toBe(false);
+    expect(reloaded.consecutiveMobDeathsAfterUnlock).toBe(0);
     expect(reloaded.skipMobsHintShown).toBe(false);
     expect(reloaded.pendingSkipHintOnRespawn).toBe(false);
     expect(canEnterBossFogGate(reloaded, 4, false)).toBe(false);

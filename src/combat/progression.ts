@@ -7,15 +7,13 @@
 
 export interface BossGateProgressionState {
   bossGateUnlocked: boolean;
-  bossDeathsAfterUnlock: number;
-  killedMobsAfterUnlock: boolean;
+  consecutiveMobDeathsAfterUnlock: number;
   skipMobsHintShown: boolean;
   pendingSkipHintOnRespawn: boolean;
 }
 
 export interface MobKilledProgressionResult {
   readonly justUnlockedFirstClear: boolean;
-  readonly showSkipMobsHint: boolean;
 }
 
 function sanitizeAlive(aliveRoadMobs: number): number {
@@ -25,8 +23,7 @@ function sanitizeAlive(aliveRoadMobs: number): number {
 export function createBossGateProgression(): BossGateProgressionState {
   return {
     bossGateUnlocked: false,
-    bossDeathsAfterUnlock: 0,
-    killedMobsAfterUnlock: false,
+    consecutiveMobDeathsAfterUnlock: 0,
     skipMobsHintShown: false,
     pendingSkipHintOnRespawn: false,
   };
@@ -70,28 +67,28 @@ export function onRoadMobKilled(
 ): MobKilledProgressionResult {
   const alive = sanitizeAlive(aliveRoadMobs);
   if (!state.bossGateUnlocked) {
-    return { justUnlockedFirstClear: alive === 0, showSkipMobsHint: false };
+    return { justUnlockedFirstClear: alive === 0 };
   }
-
-  state.killedMobsAfterUnlock = true;
-  if (state.bossDeathsAfterUnlock >= 2 && !state.skipMobsHintShown) {
-    state.skipMobsHintShown = true;
-    state.pendingSkipHintOnRespawn = false;
-    return { justUnlockedFirstClear: false, showSkipMobsHint: true };
-  }
-  return { justUnlockedFirstClear: false, showSkipMobsHint: false };
+  return { justUnlockedFirstClear: false };
 }
 
-export function onPlayerDiedToBoss(state: BossGateProgressionState): void {
+/**
+ * Record a death to road mobs. After the boss gate has already been unlocked
+ * once, 2 consecutive deaths to road mobs queue the one-time skip-mobs hint
+ * to display right after the player respawns at the bonfire.
+ */
+export function onPlayerDiedToMob(state: BossGateProgressionState): void {
   if (!state.bossGateUnlocked) return;
-  state.bossDeathsAfterUnlock += 1;
-  if (
-    state.bossDeathsAfterUnlock >= 2 &&
-    state.killedMobsAfterUnlock &&
-    !state.skipMobsHintShown
-  ) {
+  state.consecutiveMobDeathsAfterUnlock += 1;
+  if (state.consecutiveMobDeathsAfterUnlock >= 2 && !state.skipMobsHintShown) {
     state.pendingSkipHintOnRespawn = true;
   }
+}
+
+/** Dying to the boss breaks the consecutive road-mob death streak. */
+export function onPlayerDiedToBoss(state: BossGateProgressionState): void {
+  if (!state.bossGateUnlocked) return;
+  state.consecutiveMobDeathsAfterUnlock = 0;
 }
 
 export function consumeRespawnSkipHint(state: BossGateProgressionState): boolean {
