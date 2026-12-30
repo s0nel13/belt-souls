@@ -7,6 +7,7 @@ const INTERACT_FALLBACK: Readonly<Record<InteractableKind, string>> = Object.fre
   bonfire: 'Отдохнуть у костра',
   weapon_rack: 'Сменить оружие',
   fog_gate: 'Войти в туман',
+  summoner: 'Призвать фантома',
 });
 
 const BOSS_DEFAULT_NAME = 'Надзиратель';

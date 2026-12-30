@@ -50,6 +50,14 @@ import { Player } from '../entities/player';
 import type { MoveResolveFn } from '../entities/player';
 import { Enemy } from '../entities/enemy';
 import { Boss } from '../entities/boss';
+import { SummonerNpc } from '../entities/summonerNpc';
+import {
+  createSummonerTrapState,
+  resetSummonerTrap,
+  tickSummonerRitual,
+  trySummonPhantom,
+  type SummonerTrapState,
+} from '../combat/summoner';
 import { SoundEngine } from '../audio/soundEngine';
 import { bindAudioHooks } from '../audio/audioHooks';
 import { SoulsHud } from '../ui/hud';
@@ -250,6 +258,8 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
   readonly enemies: Enemy[];
   readonly boss: Boss;
   readonly attackQueue: LocalAttackQueue;
+  private readonly summonerNpc: SummonerNpc;
+  private readonly summonerState: SummonerTrapState = createSummonerTrapState();
 
   private readonly loadedAssets: LoadedAssets | null;
   private readonly input: InputManager;
@@ -302,6 +312,10 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
   private readonly scratchDirA: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly scratchFogPrompt: { kind: InteractableKind; labelRu: string } = {
     kind: 'fog_gate',
+    labelRu: '',
+  };
+  private readonly scratchSummonerPrompt: { kind: InteractableKind; labelRu: string } = {
+    kind: 'summoner',
     labelRu: '',
   };
 
@@ -440,6 +454,11 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
       this.events,
       this.pools,
     );
+    this.summonerNpc = new SummonerNpc(
+      this.renderer.materials,
+      this.loadedAssets?.textures.summonerFace ?? null,
+    );
+    this.renderer.scene.add(this.summonerNpc.group);
 
     if (this.loadedAssets) {
       const assets = this.loadedAssets;
@@ -562,6 +581,7 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
     }
     this.boss.dispose();
     this.level.dispose();
+    this.summonerNpc.dispose();
     this.pools.dispose();
     this.debugOverlay.dispose();
     this.hud.dispose();
@@ -583,6 +603,8 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
   }
 
   private resetWorld(reason: WorldResetReason): void {
+    resetSummonerTrap(this.summonerState);
+    this.summonerNpc.reset();
     performWorldReset(this, reason);
   }
 
@@ -1054,6 +1076,8 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
   private simulateAmbient(dt: number): void {
     const candidates = this.refreshLockTargets();
     this.pools.update(dt);
+    this.summonerNpc.update(dt, this.player.position);
+    tickSummonerRitual(this.summonerState, dt);
     this.level.update(dt, this.player.position, this.elapsedSec);
     this.renderer.updateLights(this.player.position, this.level.getFlameSources(), this.elapsedSec);
     this.renderer.setPhase2Factor(this.boss.getPhase2VisualFactor());
@@ -1116,6 +1140,8 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
     }
 
     this.pools.update(dt);
+    this.summonerNpc.update(dt, this.player.position);
+    tickSummonerRitual(this.summonerState, dt);
     this.level.update(dt, this.player.position, this.elapsedSec);
     this.renderer.updateLights(this.player.position, this.level.getFlameSources(), this.elapsedSec);
     this.renderer.setPhase2Factor(this.boss.getPhase2VisualFactor());
@@ -1348,6 +1374,33 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
         this.player.swapWeapon(nextWeapon);
         break;
       }
+      case 'summoner': {
+        if (this.summonerState.phantomSummoned) {
+          this.showHint('Фантом уже призван', 2.4);
+          break;
+        }
+        if (trySummonPhantom(this.summonerState)) {
+          this.summonerNpc.triggerSummonRitual();
+          this.scratchPosA.x = this.summonerNpc.position.x;
+          this.scratchPosA.y = this.summonerNpc.position.y + 1.05;
+          this.scratchPosA.z = this.summonerNpc.position.z;
+          this.pools.spawnSparks(this.scratchPosA, 18, 0x9ad8ff);
+          this.pools.spawnDust(this.scratchPosA, 10, 1.35);
+          this.scratchPosA.x = this.player.position.x;
+          this.scratchPosA.y = this.player.position.y + 1.0;
+          this.scratchPosA.z = this.player.position.z;
+          this.pools.spawnSparks(this.scratchPosA, 12, 0xcceeff);
+          this.events.emit('SUMMONER_RITUAL', {
+            position: {
+              x: this.summonerNpc.position.x,
+              y: this.summonerNpc.position.y,
+              z: this.summonerNpc.position.z,
+            },
+          });
+          this.showHint('Фантом услышал зов…', 3.4);
+        }
+        break;
+      }
       case 'fog_gate': {
         if (this.level.isFogGateSealed() || this.fogTransition !== null) break;
         const alive = this.getAliveRoadMobCount();
@@ -1463,6 +1516,11 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
         this.isFogLockBypassed(),
       );
       snap.interactPrompt = this.scratchFogPrompt;
+    } else if (rawPrompt?.kind === 'summoner') {
+      this.scratchSummonerPrompt.labelRu = this.summonerState.phantomSummoned
+        ? 'Фантом уже призван'
+        : 'Призвать фантома';
+      snap.interactPrompt = this.scratchSummonerPrompt;
     } else {
       snap.interactPrompt = rawPrompt;
     }

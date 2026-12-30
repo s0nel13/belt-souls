@@ -139,7 +139,7 @@ export interface WorldColliders {
   fogGateCollider: AABBCollider | null;
 }
 
-export type InteractableKind = 'bonfire' | 'weapon_rack' | 'fog_gate';
+export type InteractableKind = 'bonfire' | 'weapon_rack' | 'fog_gate' | 'summoner';
 
 export interface InteractPrompt {
   readonly kind: InteractableKind;

@@ -50,6 +50,10 @@ export interface GameEventMap {
   WEAPON_SWAPPED: { readonly weaponId: WeaponId };
   WORLD_RESET: { readonly reason: 'bonfire' | 'death' | 'restart' };
   PROP_DESTROYED: { readonly position: Vec3; readonly kind: string };
+  SUMMONER_RITUAL: { readonly position: Vec3 };
+  PHANTOM_APPEAR: { readonly position: Vec3 };
+  EXECUTION_DASH_GRAB: { readonly position: Vec3 };
+  EXECUTION_CLEAVE: { readonly position: Vec3 };
 }
 
 export type GameEventName = keyof GameEventMap;

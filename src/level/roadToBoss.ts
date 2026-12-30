@@ -701,6 +701,16 @@ export class RoadToBossLevel {
       bestLabel = PROMPT_WEAPON_RACK;
     }
 
+    // Summoner NPC seated to the left of the fog gate (-2.9, 0, -83.8).
+    const summonerDx = px - -2.9;
+    const summonerDz = pz - -83.8;
+    const summonerDistSq = summonerDx * summonerDx + summonerDz * summonerDz;
+    if (summonerDistSq <= 2.6 * 2.6 && summonerDistSq < bestDistSq) {
+      bestDistSq = summonerDistSq;
+      bestKind = 'summoner';
+      bestLabel = 'Призвать фантома';
+    }
+
     if (
       !this.sealed &&
       pz > FOG_GATE_Z - 0.5 &&

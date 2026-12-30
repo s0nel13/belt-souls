@@ -152,6 +152,8 @@ const STATIC_PROP_CYLINDERS: readonly CylinderCollider[] = Object.freeze([
   Object.freeze({ x: 3.6, z: -72, radius: 0.42, height: 1.5 }),
   Object.freeze({ x: -3.8, z: -86.2, radius: 0.42, height: 1.5 }),
   Object.freeze({ x: 3.8, z: -86.2, radius: 0.42, height: 1.5 }),
+  // Summoner NPC seated stone slab right before the fog gate.
+  Object.freeze({ x: -2.9, z: -83.8, radius: 0.62, height: 1.4 }),
   Object.freeze({ x: -5.2, z: -94.5, radius: 0.42, height: 1.5 }),
   Object.freeze({ x: 5.2, z: -94.5, radius: 0.42, height: 1.5 }),
 

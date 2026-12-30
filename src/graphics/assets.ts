@@ -23,6 +23,7 @@ export interface LoadedAssets {
     readonly rustyMetal: PbrTextureSet;
     readonly leather: PbrTextureSet;
     readonly wood: PbrTextureSet;
+    readonly summonerFace: THREE.Texture | null;
   };
   readonly models: {
     readonly paladinKnight: GLTF | null;
@@ -263,7 +264,7 @@ export async function loadGameAssets(
   };
 
   const totalTasks =
-    TEXTURE_KEYS.length * TEXTURE_SLOTS.length + MODEL_SPECS.length + PROP_SPECS.length;
+    TEXTURE_KEYS.length * TEXTURE_SLOTS.length + 1 + MODEL_SPECS.length + PROP_SPECS.length;
   let completed = 0;
 
   const report = (labelRu: string): void => {
@@ -303,6 +304,28 @@ export async function loadGameAssets(
       );
     }
   }
+
+  let summonerFaceTexture: THREE.Texture | null = null;
+  tasks.push(
+    loadTextureSafe(
+      textureLoader,
+      './assets/textures/npc_summoner_face.png',
+      THREE.SRGBColorSpace,
+    )
+      .then((texture) => {
+        if (texture) {
+          texture.wrapS = THREE.ClampToEdgeWrapping;
+          texture.wrapT = THREE.ClampToEdgeWrapping;
+          texture.colorSpace = THREE.SRGBColorSpace;
+          texture.anisotropy = 4;
+          texture.needsUpdate = true;
+        }
+        summonerFaceTexture = texture;
+      })
+      .finally(() => {
+        report('Загрузка текстур...');
+      }),
+  );
 
   for (const spec of MODEL_SPECS) {
     tasks.push(
@@ -352,6 +375,7 @@ export async function loadGameAssets(
       rustyMetal: toSet('rustyMetal'),
       leather: toSet('leather'),
       wood: toSet('wood'),
+      summonerFace: summonerFaceTexture,
     },
     models: {
       paladinKnight: rawModels.paladinKnight,
@@ -384,6 +408,7 @@ export async function loadGameAssets(
       disposePbrSet(assets.textures.rustyMetal);
       disposePbrSet(assets.textures.leather);
       disposePbrSet(assets.textures.wood);
+      disposeTexture(assets.textures.summonerFace);
 
       const disposeMaterial = (material: THREE.Material): void => {
         if (disposedMaterials.has(material)) return;
