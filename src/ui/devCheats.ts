@@ -1,13 +1,18 @@
+import './devCheats.css';
+
 /**
  * Isolated developer cheat controls mounted inside the F1 DebugOverlay.
  *
- * RELEASE REMOVAL:
- * Set `DEV_CHEATS_ENABLED = false` before shipping to strip all dev buttons,
- * hotkeys (F2/F3/F4/F6/F7/F8/F9), and gameplay cheat hooks in one line
- * (or delete this file and remove its calls in `debugOverlay.ts` / `game.ts`).
+ * COMPILE-TIME GATED:
+ * Controlled exclusively by `__DEV_CHEATS__` defined in `vite.config.ts`
+ * (`process.env.MOYSOULS_DEV_CHEATS === '1'`).
+ * - Default `npm run dev` & `npm run build`: `__DEV_CHEATS__ === false`, so this
+ *   entire module and `devCheats.css` are dead-code eliminated out of `dist/` and
+ *   cannot be re-enabled from the browser.
+ * - Restore locally anytime with: `npm run dev:cheats` (or `npm run build:cheats`).
  */
 
-export const DEV_CHEATS_ENABLED = true;
+export const DEV_CHEATS_ENABLED = __DEV_CHEATS__;
 
 export interface DevCheatState {
   godMode: boolean;
@@ -118,7 +123,7 @@ export class DevCheatsPanel {
   }
 
   handleKeyDown(event: KeyboardEvent): boolean {
-    if (!DEV_CHEATS_ENABLED || event.repeat) return false;
+    if (!__DEV_CHEATS__ || event.repeat) return false;
     switch (event.code) {
       case 'F2':
         event.preventDefault();

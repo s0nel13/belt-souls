@@ -1,10 +1,9 @@
 import * as THREE from 'three';
 import type { DebugSnapshot } from '../core/types';
-import {
-  DEV_CHEATS_ENABLED,
+import type {
+  DevCheatCallbacks,
+  DevCheatState,
   DevCheatsPanel,
-  type DevCheatCallbacks,
-  type DevCheatState,
 } from './devCheats';
 
 export interface DebugHitboxDescriptor {
@@ -101,7 +100,9 @@ export class DebugOverlay {
   private readonly lineHeal: HTMLDivElement;
   private readonly bloomButton: HTMLButtonElement;
   private readonly onToggleBloom: (() => void) | undefined;
-  private readonly devPanel: DevCheatsPanel | null;
+  private devPanel: DevCheatsPanel | null = null;
+  private lastDevState: Readonly<DevCheatState> | null = null;
+  private disposed = false;
   private readonly abort = new AbortController();
 
   private readonly cylinderSlots: readonly CylinderSlot[];
@@ -165,10 +166,15 @@ export class DebugOverlay {
       this.lineHeal,
       this.bloomButton,
     );
-    this.devPanel =
-      DEV_CHEATS_ENABLED && devCallbacks
-        ? new DevCheatsPanel(this.panel, devCallbacks)
-        : null;
+    if (__DEV_CHEATS__ && devCallbacks) {
+      void import('./devCheats').then(({ DevCheatsPanel: Panel }) => {
+        if (this.disposed) return;
+        this.devPanel = new Panel(this.panel, devCallbacks);
+        if (this.lastDevState) {
+          this.devPanel.syncState(this.lastDevState);
+        }
+      });
+    }
     this.container.append(this.panel);
     root.appendChild(this.container);
 
@@ -266,16 +272,20 @@ export class DebugOverlay {
   }
 
   syncDevCheats(state: Readonly<DevCheatState>): void {
+    if (!__DEV_CHEATS__) return;
+    this.lastDevState = state;
     this.devPanel?.syncState(state);
   }
 
   handleDevKeyDown(event: KeyboardEvent): boolean {
-    if (!this.enabled || !this.devPanel) return false;
+    if (!__DEV_CHEATS__ || !this.enabled || !this.devPanel) return false;
     return this.devPanel.handleKeyDown(event);
   }
 
   dispose(): void {
+    this.disposed = true;
     this.devPanel?.dispose();
+    this.devPanel = null;
     this.abort.abort();
     for (const slot of this.cylinderSlots) {
       slot.geometry.dispose();

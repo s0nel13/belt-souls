@@ -69,11 +69,7 @@ import { SoulsHud } from '../ui/hud';
 import { GameOverlays } from '../ui/overlays';
 import { DebugOverlay } from '../ui/debugOverlay';
 import type { DebugHitboxDescriptor } from '../ui/debugOverlay';
-import {
-  DEV_CHEATS_ENABLED,
-  createDefaultDevCheatState,
-  type DevCheatState,
-} from '../ui/devCheats';
+import type { DevCheatState } from '../ui/devCheats';
 
 // ---------------------------------------------------------------------------
 // Pure reset / fog-gate contracts (safe to import in Node Vitest)
@@ -287,7 +283,7 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
     masterVolume: 0.7,
     mouseSensitivity: 1,
   };
-  private readonly devCheats: DevCheatState = createDefaultDevCheatState();
+  private devCheats: DevCheatState | null = null;
   private readonly progression: BossGateProgressionState = createBossGateProgression();
   private devAttackIdSeq = 900_000;
 
@@ -409,7 +405,7 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
   };
 
   private readonly handleWindowKeyDown = (event: KeyboardEvent): void => {
-    if (DEV_CHEATS_ENABLED && this.debugOverlay.handleDevKeyDown(event)) {
+    if (__DEV_CHEATS__ && this.debugOverlay.handleDevKeyDown(event)) {
       return;
     }
     if (event.code !== 'Escape') return;
@@ -511,23 +507,104 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
       onSettingsChange: (patch) => this.applySettings(patch),
     });
     this.overlays.syncSettings(this.settings);
-    this.debugOverlay = new DebugOverlay(
-      root,
-      () => this.toggleBloom(),
-      DEV_CHEATS_ENABLED
-        ? {
-            onToggleGodMode: () => this.toggleDevGodMode(),
-            onToggleInfiniteStamina: () => this.toggleDevInfiniteStamina(),
-            onToggleOneShot: () => this.toggleDevOneShot(),
-            onFullHeal: () => this.devFullHeal(),
-            onTeleportToFog: () => this.devTeleportToFog(),
-            onBossPhase2: () => this.devForceBossPhase2(),
-            onKillMobs: () => this.devKillAllMobs(),
-            onToggleBypassFogLock: () => this.toggleDevBypassFogLock(),
+    if (__DEV_CHEATS__) {
+      const state: DevCheatState = {
+        godMode: false,
+        infiniteStamina: false,
+        oneShotMode: false,
+        bypassFogLock: false,
+      };
+      this.devCheats = state;
+      this.debugOverlay = new DebugOverlay(root, () => this.toggleBloom(), {
+        onToggleGodMode: () => {
+          state.godMode = !state.godMode;
+          this.debugOverlay.syncDevCheats(state);
+        },
+        onToggleInfiniteStamina: () => {
+          state.infiniteStamina = !state.infiniteStamina;
+          if (state.infiniteStamina) {
+            this.player.stamina.current = this.player.stamina.max;
+            this.player.stamina.regenDelayTimer = 0;
           }
-        : undefined,
-    );
-    this.debugOverlay.syncDevCheats(this.devCheats);
+          this.debugOverlay.syncDevCheats(state);
+        },
+        onToggleOneShot: () => {
+          state.oneShotMode = !state.oneShotMode;
+          this.debugOverlay.syncDevCheats(state);
+        },
+        onToggleBypassFogLock: () => {
+          state.bypassFogLock = !state.bypassFogLock;
+          this.debugOverlay.syncDevCheats(state);
+        },
+        onFullHeal: () => {
+          if (this.player.state === 'DEAD') return;
+          this.player.hp = this.player.maxHp;
+          this.player.stamina.current = this.player.stamina.max;
+          this.player.stamina.regenDelayTimer = 0;
+          this.player.estus.charges = this.player.estus.maxCharges;
+          this.pools.spawnHealBurst(this.player.position);
+        },
+        onTeleportToFog: () => {
+          if (this.player.state === 'DEAD') return;
+          this.fogTransition = null;
+          this.level.setFogGateSealed(false);
+          this.boss.reset();
+          this.renderer.setPhase2Factor(0);
+          const destZ = LEVEL_CONSTANTS.FOG_GATE_Z + 2.8;
+          this.player.position.x = 0;
+          this.player.position.y = 0;
+          this.player.position.z = destZ;
+          this.player.group.position.set(0, 0, destZ);
+          this.player.yaw = Math.PI;
+          this.player.group.rotation.y = Math.PI;
+          this.camera.clearLockOn();
+          this.camera.resetBehind(this.player.position, Math.PI);
+        },
+        onBossPhase2: () => {
+          if (!this.boss.isAlive()) return;
+          if (!this.boss.isActive()) {
+            this.boss.activate();
+          }
+          const targetHp = Math.floor(this.boss.ai.maxHp * 0.5) - 5;
+          const damageNeeded = Math.max(0, this.boss.ai.hp - targetHp);
+          if (damageNeeded <= 0) return;
+          this.devAttackIdSeq += 1;
+          this.boss.receivePlayerAttack(this.devAttackIdSeq, {
+            amount: damageNeeded,
+            poiseDamage: 0,
+            guardBreaksShield: false,
+            knockback: 0,
+            hitstopMs: 0,
+            sourcePos: this.player.position,
+            targetPos: this.boss.position,
+            weaponId: this.player.weaponId,
+            isHeavy: false,
+          });
+        },
+        onKillMobs: () => {
+          this.devAttackIdSeq += 1;
+          const attackId = this.devAttackIdSeq;
+          for (let i = 0; i < this.enemies.length; i++) {
+            const enemy = this.enemies[i];
+            if (!enemy || !enemy.isAlive()) continue;
+            enemy.receivePlayerAttack(attackId, {
+              amount: 9999,
+              poiseDamage: 999,
+              guardBreaksShield: true,
+              knockback: 4,
+              hitstopMs: 0,
+              sourcePos: this.player.position,
+              targetPos: enemy.position,
+              weaponId: this.player.weaponId,
+              isHeavy: true,
+            });
+          }
+        },
+      });
+      this.debugOverlay.syncDevCheats(state);
+    } else {
+      this.debugOverlay = new DebugOverlay(root, () => this.toggleBloom());
+    }
 
     this.debugSnapshot = {
       fps: 0,
@@ -722,40 +799,8 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
     this.applySettings({ bloomEnabled: !this.settings.bloomEnabled });
   }
 
-  // ---------------------------------------------------------------------------
-  // Dev cheats (gated by DEV_CHEATS_ENABLED in src/ui/devCheats.ts)
-  // ---------------------------------------------------------------------------
-
-  private toggleDevGodMode(): void {
-    if (!DEV_CHEATS_ENABLED) return;
-    this.devCheats.godMode = !this.devCheats.godMode;
-    this.debugOverlay.syncDevCheats(this.devCheats);
-  }
-
-  private toggleDevInfiniteStamina(): void {
-    if (!DEV_CHEATS_ENABLED) return;
-    this.devCheats.infiniteStamina = !this.devCheats.infiniteStamina;
-    if (this.devCheats.infiniteStamina) {
-      this.player.stamina.current = this.player.stamina.max;
-      this.player.stamina.regenDelayTimer = 0;
-    }
-    this.debugOverlay.syncDevCheats(this.devCheats);
-  }
-
-  private toggleDevOneShot(): void {
-    if (!DEV_CHEATS_ENABLED) return;
-    this.devCheats.oneShotMode = !this.devCheats.oneShotMode;
-    this.debugOverlay.syncDevCheats(this.devCheats);
-  }
-
-  private toggleDevBypassFogLock(): void {
-    if (!DEV_CHEATS_ENABLED) return;
-    this.devCheats.bypassFogLock = !this.devCheats.bypassFogLock;
-    this.debugOverlay.syncDevCheats(this.devCheats);
-  }
-
   private isFogLockBypassed(): boolean {
-    return DEV_CHEATS_ENABLED && this.devCheats.bypassFogLock;
+    return __DEV_CHEATS__ && Boolean(this.devCheats?.bypassFogLock);
   }
 
   private getAliveRoadMobCount(): number {
@@ -769,78 +814,6 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
   private showHint(messageRu: string, durationSec = 5.5): void {
     this.hintMessageRu = messageRu;
     this.hintRemainingSec = durationSec;
-  }
-
-  private devFullHeal(): void {
-    if (!DEV_CHEATS_ENABLED) return;
-    if (this.player.state === 'DEAD') return;
-    this.player.hp = this.player.maxHp;
-    this.player.stamina.current = this.player.stamina.max;
-    this.player.stamina.regenDelayTimer = 0;
-    this.player.estus.charges = this.player.estus.maxCharges;
-    this.pools.spawnHealBurst(this.player.position);
-  }
-
-  private devTeleportToFog(): void {
-    if (!DEV_CHEATS_ENABLED) return;
-    if (this.player.state === 'DEAD') return;
-    this.fogTransition = null;
-    this.level.setFogGateSealed(false);
-    this.boss.reset();
-    this.renderer.setPhase2Factor(0);
-    const destZ = LEVEL_CONSTANTS.FOG_GATE_Z + 2.8;
-    this.player.position.x = 0;
-    this.player.position.y = 0;
-    this.player.position.z = destZ;
-    this.player.group.position.set(0, 0, destZ);
-    this.player.yaw = Math.PI;
-    this.player.group.rotation.y = Math.PI;
-    this.camera.clearLockOn();
-    this.camera.resetBehind(this.player.position, Math.PI);
-  }
-
-  private devForceBossPhase2(): void {
-    if (!DEV_CHEATS_ENABLED) return;
-    if (!this.boss.isAlive()) return;
-    if (!this.boss.isActive()) {
-      this.boss.activate();
-    }
-    const targetHp = Math.floor(this.boss.ai.maxHp * 0.5) - 5;
-    const damageNeeded = Math.max(0, this.boss.ai.hp - targetHp);
-    if (damageNeeded <= 0) return;
-    this.devAttackIdSeq += 1;
-    this.boss.receivePlayerAttack(this.devAttackIdSeq, {
-      amount: damageNeeded,
-      poiseDamage: 0,
-      guardBreaksShield: false,
-      knockback: 0,
-      hitstopMs: 0,
-      sourcePos: this.player.position,
-      targetPos: this.boss.position,
-      weaponId: this.player.weaponId,
-      isHeavy: false,
-    });
-  }
-
-  private devKillAllMobs(): void {
-    if (!DEV_CHEATS_ENABLED) return;
-    this.devAttackIdSeq += 1;
-    const attackId = this.devAttackIdSeq;
-    for (let i = 0; i < this.enemies.length; i++) {
-      const enemy = this.enemies[i];
-      if (!enemy || !enemy.isAlive()) continue;
-      enemy.receivePlayerAttack(attackId, {
-        amount: 9999,
-        poiseDamage: 999,
-        guardBreaksShield: true,
-        knockback: 4,
-        hitstopMs: 0,
-        sourcePos: this.player.position,
-        targetPos: enemy.position,
-        weaponId: this.player.weaponId,
-        isHeavy: true,
-      });
-    }
   }
 
   // ---------------------------------------------------------------------------
@@ -1191,13 +1164,13 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
   }
 
   private simulateEntities(simDt: number, candidates: readonly LockOnTarget[]): void {
-    if (DEV_CHEATS_ENABLED && this.devCheats.infiniteStamina) {
+    if (__DEV_CHEATS__ && this.devCheats?.infiniteStamina) {
       this.player.stamina.current = this.player.stamina.max;
       this.player.stamina.regenDelayTimer = 0;
     }
     const lockedTargetPos = this.getLockedTargetPos(candidates);
     this.player.update(simDt, this.input, this.camera, lockedTargetPos, this.resolveMoveFn);
-    if (DEV_CHEATS_ENABLED && this.devCheats.infiniteStamina) {
+    if (__DEV_CHEATS__ && this.devCheats?.infiniteStamina) {
       this.player.stamina.current = this.player.stamina.max;
       this.player.stamina.regenDelayTimer = 0;
     }
@@ -1225,7 +1198,7 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
       this.resolveMoveFn,
       (payload) => {
         if (!stillAlive) return;
-        if (DEV_CHEATS_ENABLED && this.devCheats.godMode) return;
+        if (__DEV_CHEATS__ && this.devCheats?.godMode) return;
         this.player.takeDamage(payload);
       },
     );
@@ -1249,7 +1222,7 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
 
     const payload = this.scratchDamagePayload;
     payload.amount =
-      DEV_CHEATS_ENABLED && this.devCheats.oneShotMode
+      __DEV_CHEATS__ && this.devCheats?.oneShotMode
         ? attack.def.damage * 10
         : attack.def.damage;
     payload.poiseDamage = attack.def.poiseDamage;
@@ -1321,7 +1294,7 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
       }
 
       this.hitEnemyAttackIds.add(key);
-      if (DEV_CHEATS_ENABLED && this.devCheats.godMode) {
+      if (__DEV_CHEATS__ && this.devCheats?.godMode) {
         continue;
       }
       const payload = this.scratchDamagePayload;
@@ -1362,7 +1335,7 @@ export class Game implements WorldResetTarget, FogGateTransitionTarget {
     }
 
     this.hitBossAttackIds.add(hit.attackId);
-    if (DEV_CHEATS_ENABLED && this.devCheats.godMode) {
+    if (__DEV_CHEATS__ && this.devCheats?.godMode) {
       return;
     }
     const payload = this.scratchDamagePayload;

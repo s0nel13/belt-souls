@@ -1,0 +1,57 @@
+/* Dev cheats panel styles — bundled ONLY when MOYSOULS_DEV_CHEATS=1 at build time. */
+
+.souls-debug__dev {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px dashed rgba(201, 164, 92, 0.32);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.souls-debug__dev-title {
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #e6a95c;
+}
+
+.souls-debug__dev-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.souls-debug__dev-btn {
+  pointer-events: auto;
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 28px;
+  padding: 4px 7px;
+  text-align: left;
+  border: 1px solid rgba(201, 164, 92, 0.34);
+  background: linear-gradient(180deg, rgba(24, 20, 15, 0.92), rgba(10, 9, 8, 0.96));
+  color: #dfd3ba;
+  font-family: var(--souls-mono);
+  font-size: 10px;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease, transform 80ms ease;
+}
+
+.souls-debug__dev-btn:hover {
+  border-color: rgba(240, 214, 160, 0.85);
+  color: #fff6e2;
+  background: linear-gradient(180deg, rgba(46, 36, 22, 0.95), rgba(18, 14, 10, 0.96));
+}
+
+.souls-debug__dev-btn:active {
+  transform: translateY(1px);
+}
+
+.souls-debug__dev-btn.is-active {
+  border-color: rgba(126, 214, 146, 0.85);
+  background: linear-gradient(180deg, rgba(28, 66, 39, 0.92), rgba(12, 32, 18, 0.96));
+  color: #d8ffdf;
+  box-shadow: 0 0 10px rgba(82, 196, 114, 0.25);
+}
