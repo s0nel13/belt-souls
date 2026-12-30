@@ -214,6 +214,10 @@ export class Player {
 
   private walkPhase = 0;
   private walkBlend = 0;
+  private moveLocalF = 1;
+  private moveLocalL = 0;
+  private moveLockedOn = false;
+  private gltfLocomotionYaw = 0;
   private cloakSway = 0.12;
   private cloakTuck = 0;
   private animTime = 0;
@@ -390,6 +394,10 @@ export class Player {
     this.footstepTimer = 0;
     this.walkBlend = 0;
     this.walkPhase = 0;
+    this.moveLocalF = 1;
+    this.moveLocalL = 0;
+    this.moveLockedOn = false;
+    this.gltfLocomotionYaw = 0;
     this.cloakTuck = 0;
     this.cloakSway = 0.12;
     this.trail.setActive(false);
@@ -418,6 +426,10 @@ export class Player {
     this.trail.setActive(false);
     this.trail.clear();
     this.estusFlask.visible = false;
+    this.moveLocalF = 1;
+    this.moveLocalL = 0;
+    this.moveLockedOn = false;
+    this.gltfLocomotionYaw = 0;
 
     if (moving && step > 0) {
       const animStep = step * 0.65;
@@ -550,6 +562,18 @@ export class Player {
           this.faceYaw(lockYaw, step, 14);
         } else if (hasMove) {
           this.faceYaw(Math.atan2(moveX, moveZ), step, 15);
+        }
+
+        if (hasMove && hasLockedTarget) {
+          const sinY = Math.sin(this.yaw);
+          const cosY = Math.cos(this.yaw);
+          this.moveLocalF = moveX * sinY + moveZ * cosY;
+          this.moveLocalL = moveX * cosY - moveZ * sinY;
+          this.moveLockedOn = true;
+        } else {
+          this.moveLocalF = 1;
+          this.moveLocalL = 0;
+          this.moveLockedOn = false;
         }
         break;
       }
@@ -1837,6 +1861,7 @@ export class Player {
   // Rigged GLTF animation
   // ---------------------------------------------------------------------------
   private resetGltfAnimation(): void {
+    this.gltfLocomotionYaw = 0;
     if (this.gltfRollPivot) {
       this.gltfRollPivot.rotation.set(0, 0, 0);
       this.gltfRollPivot.position.set(0, GLTF_ROLL_PIVOT_REST_Y, 0);
@@ -1858,17 +1883,54 @@ export class Player {
     let key: string = state;
     let targetDurationSec = 0;
     let clampAtEnd = false;
+    let locoTimeScale = 1;
+    let targetDiagYaw = 0;
+    let isLocomotion = false;
 
     switch (state) {
       case 'IDLE':
         candidates = ['Idle_Combat', 'Idle'];
         break;
       case 'MOVE':
-        candidates = ['Walk', 'Run'];
+      case 'SPRINT': {
+        isLocomotion = true;
+        const isSprint = state === 'SPRINT';
+        if (this.moveLockedOn) {
+          const f = this.moveLocalF;
+          const l = this.moveLocalL;
+          const absF = Math.abs(f);
+          if (absF < 0.25 && Math.abs(l) > 0.05) {
+            // Pure sideways strafe (A / D) while locked onto target.
+            if (l > 0) {
+              candidates = ['Strafe_Left', isSprint ? 'Run' : 'Walk'];
+              key = isSprint ? 'SPRINT:STRAFE_L' : 'MOVE:STRAFE_L';
+            } else {
+              candidates = ['Strafe_Right', isSprint ? 'Run' : 'Walk'];
+              key = isSprint ? 'SPRINT:STRAFE_R' : 'MOVE:STRAFE_R';
+            }
+            locoTimeScale = isSprint ? 1.28 : 1;
+            targetDiagYaw = 0;
+          } else if (f >= 0) {
+            // Forward or forward-diagonal (W, W+A, W+D).
+            candidates = isSprint ? ['Run', 'Walk'] : ['Walk', 'Run'];
+            key = isSprint ? 'SPRINT:LOCO' : 'MOVE:LOCO';
+            locoTimeScale = 1;
+            targetDiagYaw = clamp(Math.atan2(l, Math.max(absF, 0.001)), -0.82, 0.82);
+          } else {
+            // Backward or backward-diagonal (S, S+A, S+D).
+            candidates = isSprint ? ['Run', 'Walk'] : ['Walk', 'Run'];
+            key = isSprint ? 'SPRINT:LOCO' : 'MOVE:LOCO';
+            locoTimeScale = -1;
+            targetDiagYaw = clamp(Math.atan2(-l, Math.max(absF, 0.001)), -0.82, 0.82);
+          }
+        } else {
+          candidates = isSprint ? ['Run', 'Walk'] : ['Walk', 'Run'];
+          key = isSprint ? 'SPRINT:LOCO' : 'MOVE:LOCO';
+          locoTimeScale = 1;
+          targetDiagYaw = 0;
+        }
         break;
-      case 'SPRINT':
-        candidates = ['Run', 'Walk'];
-        break;
+      }
       case 'ROLL':
         candidates = ['Roll', 'Idle_Combat'];
         loop = false;
@@ -1924,7 +1986,25 @@ export class Player {
     }
 
     if (key !== this.gltfActionKey) {
-      this.startGltfAction(rig, candidates, key, loop, targetDurationSec, clampAtEnd);
+      this.startGltfAction(
+        rig,
+        candidates,
+        key,
+        loop,
+        targetDurationSec,
+        clampAtEnd,
+        isLocomotion ? locoTimeScale : 1,
+      );
+    } else if (isLocomotion && this.gltfAction) {
+      this.gltfAction.timeScale = locoTimeScale;
+    }
+
+    if (isLocomotion) {
+      this.gltfLocomotionYaw = damp(this.gltfLocomotionYaw, targetDiagYaw, 11, step);
+    } else if (state === 'IDLE') {
+      this.gltfLocomotionYaw = damp(this.gltfLocomotionYaw, 0, 14, step);
+    } else {
+      this.gltfLocomotionYaw = 0;
     }
 
     if (this.gltfRollPivot) {
@@ -1956,7 +2036,7 @@ export class Player {
         );
         this.gltfRollPivot.rotation.y = spin * TWO_PI;
       } else {
-        this.gltfRollPivot.rotation.y = 0;
+        this.gltfRollPivot.rotation.y = this.gltfLocomotionYaw;
       }
     }
 
@@ -1985,6 +2065,7 @@ export class Player {
     loop: boolean,
     targetDurationSec: number,
     clampAtEnd: boolean,
+    loopTimeScale = 1,
   ): void {
     this.gltfActionKey = key;
     const clip = rig.getClip(candidates);
@@ -1998,7 +2079,7 @@ export class Player {
     }
 
     const next = rig.mixer.clipAction(clip);
-    let scale = 1;
+    let scale = loop ? (Number.isFinite(loopTimeScale) && loopTimeScale !== 0 ? loopTimeScale : 1) : 1;
     if (!loop && targetDurationSec > 0.001 && clip.duration > 0.001) {
       scale = clip.duration / targetDurationSec;
       if (!Number.isFinite(scale) || scale <= 0) scale = 1;
