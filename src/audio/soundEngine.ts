@@ -1980,6 +1980,196 @@ export class SoundEngine {
     });
   }
 
+  /** Heavy armored gauntlet swing / punch whoosh for boss close-range brawl. */
+  playBossFistSwing(isHeavy: boolean): void {
+    this.withRunning((ctx, dry, reverb) => {
+      const t = ctx.currentTime;
+      const p = jitterFactor(0.06);
+      const out = createOutput(ctx, dry, reverb, 0.72, 0.34);
+
+      scheduleNoise(ctx, out, this.brownNoise, t, {
+        filterType: 'lowpass',
+        freqStart: (isHeavy ? 360 : 280) * p,
+        freqEnd: 85 * p,
+        q: 0.85,
+        attackSec: 0.025,
+        peak: isHeavy ? 0.28 : 0.2,
+        decaySec: isHeavy ? 0.22 : 0.15,
+        offsetSec: Math.random() * 1.6,
+      });
+      scheduleNoise(ctx, out, this.pinkNoise, t + 0.015, {
+        filterType: 'bandpass',
+        freqStart: (isHeavy ? 520 : 620) * p,
+        freqEnd: 180 * p,
+        q: 1.2,
+        attackSec: 0.02,
+        peak: isHeavy ? 0.12 : 0.09,
+        decaySec: isHeavy ? 0.16 : 0.11,
+        offsetSec: Math.random() * 1.6,
+      });
+    });
+  }
+
+  /** Heavy plate-armored boss backstep leap and landing thud. */
+  playBossBackstep(): void {
+    this.withRunning((ctx, dry, reverb) => {
+      const t = ctx.currentTime;
+      const p = jitterFactor(0.05);
+      const out = createOutput(ctx, dry, reverb, 0.65, 0.38);
+
+      scheduleNoise(ctx, out, this.brownNoise, t, {
+        filterType: 'lowpass',
+        freqStart: 280 * p,
+        freqEnd: 95 * p,
+        q: 0.8,
+        attackSec: 0.02,
+        peak: 0.2,
+        decaySec: 0.24,
+        offsetSec: Math.random() * 1.6,
+      });
+      scheduleTone(ctx, out, t + 0.34, {
+        type: 'triangle',
+        freqStart: 92 * p,
+        freqEnd: 46,
+        attackSec: 0.006,
+        peak: 0.18,
+        decaySec: 0.2,
+      });
+    });
+  }
+
+  /** Dark crimson-eclipse summoning drone when boss casts Phase 2 magic. */
+  playBossMagicCast(kind: 'spears' | 'pillars'): void {
+    this.withRunning((ctx, dry, reverb) => {
+      const t = ctx.currentTime;
+      const p = jitterFactor(0.04);
+      const out = createOutput(ctx, dry, reverb, 0.48, 0.88);
+      const baseFreq = kind === 'spears' ? 110 : 82.41;
+
+      scheduleTone(ctx, out, t, {
+        type: 'sine',
+        freqStart: baseFreq * p,
+        freqEnd: baseFreq * 1.06 * p,
+        attackSec: 0.18,
+        peak: 0.14,
+        decaySec: 0.72,
+      });
+      scheduleNoise(ctx, out, this.brownNoise, t, {
+        filterType: 'bandpass',
+        freqStart: kind === 'spears' ? 320 * p : 190 * p,
+        freqEnd: kind === 'spears' ? 680 * p : 380 * p,
+        q: 1.5,
+        attackSec: 0.16,
+        peak: 0.13,
+        decaySec: 0.56,
+        offsetSec: Math.random() * 1.5,
+      });
+    });
+  }
+
+  /** Sharp low-mid whoosh as a crimson eclipse spear launches toward the player. */
+  playBossSpearFire(): void {
+    this.withRunning((ctx, dry, reverb) => {
+      const t = ctx.currentTime;
+      const p = jitterFactor(0.06);
+      const out = createOutput(ctx, dry, reverb, 0.55, 0.48);
+
+      scheduleNoise(ctx, out, this.pinkNoise, t, {
+        filterType: 'bandpass',
+        freqStart: 920 * p,
+        freqEnd: 240 * p,
+        q: 1.9,
+        attackSec: 0.012,
+        peak: 0.15,
+        decaySec: 0.24,
+        offsetSec: Math.random() * 1.5,
+      });
+      scheduleTone(ctx, out, t, {
+        type: 'triangle',
+        freqStart: 280 * p,
+        freqEnd: 98 * p,
+        attackSec: 0.008,
+        peak: 0.09,
+        decaySec: 0.18,
+      });
+    });
+  }
+
+  /** Deep volcanic ground fissure boom as a Phase 2 pillar erupts. */
+  playBossPillarErupt(): void {
+    this.withRunning((ctx, dry, reverb) => {
+      const t = ctx.currentTime;
+      const p = jitterFactor(0.06);
+      const out = createOutput(ctx, dry, reverb, 0.72, 0.78);
+
+      scheduleTone(ctx, out, t, {
+        type: 'sine',
+        freqStart: 118 * p,
+        freqEnd: 38,
+        attackSec: 0.008,
+        peak: 0.28,
+        decaySec: 0.42,
+      });
+      scheduleNoise(ctx, out, this.brownNoise, t, {
+        filterType: 'lowpass',
+        freqStart: 640 * p,
+        freqEnd: 110,
+        q: 0.8,
+        attackSec: 0.01,
+        peak: 0.34,
+        decaySec: 0.55,
+        offsetSec: Math.random() * 1.5,
+      });
+      scheduleNoise(ctx, out, this.pinkNoise, t + 0.02, {
+        filterType: 'bandpass',
+        freqStart: 880 * p,
+        freqEnd: 220,
+        q: 1.2,
+        attackSec: 0.015,
+        peak: 0.16,
+        decaySec: 0.42,
+        offsetSec: Math.random() * 1.5,
+      });
+    });
+  }
+
+  /** Massive dark-eclipse shockwave detonation for the Phase 2 transition blast. */
+  playBossPhase2Blast(): void {
+    this.withRunning((ctx, dry, reverb) => {
+      const t = ctx.currentTime;
+      const out = createOutput(ctx, dry, reverb, 0.85, 1.0);
+
+      scheduleTone(ctx, out, t, {
+        type: 'sine',
+        freqStart: 98,
+        freqEnd: 32,
+        attackSec: 0.012,
+        peak: 0.42,
+        decaySec: 0.85,
+      });
+      scheduleNoise(ctx, out, this.brownNoise, t, {
+        filterType: 'lowpass',
+        freqStart: 920,
+        freqEnd: 95,
+        q: 0.7,
+        attackSec: 0.01,
+        peak: 0.44,
+        decaySec: 0.92,
+        offsetSec: Math.random() * 1.4,
+      });
+      scheduleNoise(ctx, out, this.pinkNoise, t + 0.025, {
+        filterType: 'bandpass',
+        freqStart: 760,
+        freqEnd: 165,
+        q: 1.1,
+        attackSec: 0.02,
+        peak: 0.22,
+        decaySec: 0.72,
+        offsetSec: Math.random() * 1.4,
+      });
+    });
+  }
+
   /** Stops ambient layers and closes the AudioContext safely. */
   dispose(): void {
     this.stopLeatherTension();

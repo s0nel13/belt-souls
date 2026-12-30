@@ -84,6 +84,42 @@ export function bindAudioHooks(events: EventBus, sound: SoundEngine): () => void
   );
 
   unsubscribers.push(
+    events.on('BOSS_PHASE_2_BLAST', () => {
+      sound.playBossPhase2Blast();
+    }),
+  );
+
+  unsubscribers.push(
+    events.on('BOSS_FIST_SWING', (payload) => {
+      sound.playBossFistSwing(payload.isHeavy);
+    }),
+  );
+
+  unsubscribers.push(
+    events.on('BOSS_BACKSTEP', () => {
+      sound.playBossBackstep();
+    }),
+  );
+
+  unsubscribers.push(
+    events.on('BOSS_MAGIC_CAST', (payload) => {
+      sound.playBossMagicCast(payload.kind);
+    }),
+  );
+
+  unsubscribers.push(
+    events.on('BOSS_MAGIC_SPEAR_FIRE', () => {
+      sound.playBossSpearFire();
+    }),
+  );
+
+  unsubscribers.push(
+    events.on('BOSS_MAGIC_PILLAR_ERUPT', () => {
+      sound.playBossPillarErupt();
+    }),
+  );
+
+  unsubscribers.push(
     events.on('BOSS_BELT_HOLD_START', (payload) => {
       sound.playLeatherTension(payload.holdSec);
     }),
