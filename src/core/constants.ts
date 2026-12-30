@@ -179,6 +179,18 @@ export const BOSS_CONSTANTS = Object.freeze({
     INTERVAL_SEC: 0.55,
     RANGE: 4.2,
   }),
+  CLEAVER_FINISHER: Object.freeze({
+    P1_CHANCE: 0.5,
+    WINDUP_SEC: 0.52,
+    ACTIVE_SEC: 0.16,
+    RECOVERY_SEC: 0.85,
+    DAMAGE: 32,
+    RANGE: 4.5,
+    ARC_DEG: 95,
+    KNOCKBACK: 7.5,
+    STEP_IN_DIST: 0.78,
+  }),
+  CLEAVER_STEP_IN_DIST: 0.68,
   GAP_CLOSER: Object.freeze({
     MIN_DIST: 10,
     DAMAGE: 30,

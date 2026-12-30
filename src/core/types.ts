@@ -70,6 +70,7 @@ export type BossAttackId =
   | 'PUNISH_WHIP_LUNGE'
   | 'CLOSE_SWIPE'
   | 'DOUBLE_SLASH'
+  | 'CLEAVER_FINISHER'
   | 'GAP_CLOSER'
   | 'BACKSTEP_RETREAT'
   | 'MAGIC_SPEARS'

@@ -33,6 +33,7 @@ export interface GameEventMap {
   BOSS_MAGIC_SPEAR_FIRE: { readonly position: Vec3; readonly index: number };
   BOSS_MAGIC_PILLAR_ERUPT: { readonly position: Vec3 };
   BOSS_FIST_SWING: { readonly isHeavy: boolean; readonly position: Vec3 };
+  BOSS_CLEAVER_SLAM: { readonly position: Vec3 };
   BOSS_BACKSTEP: { readonly position: Vec3 };
   BOSS_BELT_HOLD_START: { readonly holdSec: number; readonly phase: 1 | 2 };
   BOSS_BELT_SNAP_TELL: { readonly phase: 1 | 2 };

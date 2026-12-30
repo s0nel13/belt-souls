@@ -65,6 +65,7 @@ export interface BossAIStepResult {
   staggeredThisStep: boolean;
   backstepTriggered: boolean;
   fistSwingTriggered: { readonly isHeavy: boolean } | null;
+  cleaverGroundSlamTriggered: boolean;
   magicCastTriggered: 'spears' | 'pillars' | null;
   magicSpearFireIndex: number | null;
   magicPillarSpawnTriggered: boolean;
@@ -113,6 +114,17 @@ const PILLARS_COUNT = BOSS_CONSTANTS.MAGIC_PILLARS.COUNT;
 const PILLARS_CAST_SEC = BOSS_CONSTANTS.MAGIC_PILLARS.CAST_SEC;
 const PILLARS_SPAWN_INTERVAL_SEC = BOSS_CONSTANTS.MAGIC_PILLARS.SPAWN_INTERVAL_SEC;
 const PILLARS_RECOVERY_SEC = BOSS_CONSTANTS.MAGIC_PILLARS.RECOVERY_SEC;
+
+const FINISHER_P1_CHANCE = BOSS_CONSTANTS.CLEAVER_FINISHER.P1_CHANCE;
+const FINISHER_WINDUP_SEC = BOSS_CONSTANTS.CLEAVER_FINISHER.WINDUP_SEC;
+const FINISHER_ACTIVE_SEC = BOSS_CONSTANTS.CLEAVER_FINISHER.ACTIVE_SEC;
+const FINISHER_RECOVERY_SEC = BOSS_CONSTANTS.CLEAVER_FINISHER.RECOVERY_SEC;
+const FINISHER_DAMAGE = BOSS_CONSTANTS.CLEAVER_FINISHER.DAMAGE;
+const FINISHER_RANGE = BOSS_CONSTANTS.CLEAVER_FINISHER.RANGE;
+const FINISHER_ARC_DEG = BOSS_CONSTANTS.CLEAVER_FINISHER.ARC_DEG;
+const FINISHER_KNOCKBACK = BOSS_CONSTANTS.CLEAVER_FINISHER.KNOCKBACK;
+const FINISHER_STEP_IN = BOSS_CONSTANTS.CLEAVER_FINISHER.STEP_IN_DIST;
+const CLEAVER_STEP_IN = BOSS_CONSTANTS.CLEAVER_STEP_IN_DIST;
 
 const P2_TRANS_WINDUP_SEC = BOSS_CONSTANTS.PHASE2_TRANSITION.WINDUP_SEC;
 const P2_TRANS_BLAST_SEC = BOSS_CONSTANTS.PHASE2_TRANSITION.BLAST_SEC;
@@ -275,6 +287,7 @@ export class BossAI {
   private backstepDirX = 0;
   private backstepDirZ = -1;
   private backstepTraveled = 0;
+  private meleeStepTraveled = 0;
   private phase2TransitionDone = false;
 
   private hasActiveHit = false;
@@ -294,6 +307,7 @@ export class BossAI {
   private stepBeltStrikeTriggered: { readonly isReverse: boolean } | null = null;
   private stepBackstepTriggered = false;
   private stepFistSwingTriggered: { readonly isHeavy: boolean } | null = null;
+  private stepCleaverGroundSlamTriggered = false;
   private stepMagicCastTriggered: 'spears' | 'pillars' | null = null;
   private stepMagicSpearFireIndex: number | null = null;
   private stepMagicPillarSpawnTriggered = false;
@@ -366,6 +380,7 @@ export class BossAI {
     this.backstepDirX = 0;
     this.backstepDirZ = -1;
     this.backstepTraveled = 0;
+    this.meleeStepTraveled = 0;
     this.phase2TransitionDone = false;
     this.hasActiveHit = false;
     this.activeHitSnapshot = null;
@@ -380,6 +395,7 @@ export class BossAI {
     this.stepBeltStrikeTriggered = null;
     this.stepBackstepTriggered = false;
     this.stepFistSwingTriggered = null;
+    this.stepCleaverGroundSlamTriggered = false;
     this.stepMagicCastTriggered = null;
     this.stepMagicSpearFireIndex = null;
     this.stepMagicPillarSpawnTriggered = false;
@@ -553,6 +569,7 @@ export class BossAI {
     this.stepBeltStrikeTriggered = null;
     this.stepBackstepTriggered = false;
     this.stepFistSwingTriggered = null;
+    this.stepCleaverGroundSlamTriggered = false;
     this.stepMagicCastTriggered = null;
     this.stepMagicSpearFireIndex = null;
     this.stepMagicPillarSpawnTriggered = false;
@@ -731,6 +748,7 @@ export class BossAI {
     this.gapLeapSpeed = 0;
     this.doubleHit1Created = false;
     this.doubleHit2Created = false;
+    this.meleeStepTraveled = 0;
     this.beltPhase = 'NONE';
     this.enterBeltPhase('WINDUP');
   }
@@ -751,6 +769,7 @@ export class BossAI {
     this.gapLeapSpeed = 0;
     this.doubleHit1Created = false;
     this.doubleHit2Created = false;
+    this.meleeStepTraveled = 0;
     this.beltPhase = 'NONE';
     this.simplePhase = 'WINDUP';
 
@@ -954,6 +973,9 @@ export class BossAI {
       case 'DOUBLE_SLASH':
         this.updateDoubleSlash(dt, playerPos);
         break;
+      case 'CLEAVER_FINISHER':
+        this.updateCleaverFinisher(dt, playerPos);
+        break;
       case 'GAP_CLOSER':
         this.updateGapCloser(dt, playerPos);
         break;
@@ -1132,6 +1154,7 @@ export class BossAI {
       if (this.phaseElapsed < SWIPE_WINDUP_SEC - SWIPE_TRACK_CUTOFF_SEC) {
         this.faceTarget(playerPos, dt, SWIPE_TRACK_RATE);
       }
+      this.applyMeleeStepIn(dt, CLEAVER_STEP_IN, SWIPE_WINDUP_SEC);
       this.phaseElapsed += dt;
       if (this.phaseElapsed >= SWIPE_WINDUP_SEC - EPS) {
         const overflow = Math.max(0, this.phaseElapsed - SWIPE_WINDUP_SEC);
@@ -1183,6 +1206,15 @@ export class BossAI {
       this.faceTarget(playerPos, dt, DOUBLE_TRACK_RATE);
     }
 
+    // Small heavy step-in during each cleaver swing windup.
+    if (next < DOUBLE_HIT1_START) {
+      this.applyMeleeStepIn(dt, CLEAVER_STEP_IN, DOUBLE_HIT1_START);
+    } else if (prev < DOUBLE_HIT1_END && next >= DOUBLE_HIT1_END) {
+      this.meleeStepTraveled = 0;
+    } else if (next >= DOUBLE_HIT1_END && next < DOUBLE_HIT2_START) {
+      this.applyMeleeStepIn(dt, CLEAVER_STEP_IN, DOUBLE_HIT2_START - DOUBLE_HIT1_END);
+    }
+
     if (!this.doubleHit1Created && next >= DOUBLE_HIT1_START - EPS) {
       this.doubleHit1Created = true;
       this.stepFistSwingTriggered = { isHeavy: false };
@@ -1219,6 +1251,14 @@ export class BossAI {
     }
 
     if (next >= DOUBLE_TOTAL_SEC - EPS) {
+      // Chain into heavy overhead 3rd-hit executioner finisher (always in Phase 2, 50% in Phase 1).
+      const finisherRoll = this.phase === 2 ? 0 : this.rng();
+      const shouldFinish =
+        this.phase === 2 || (Number.isFinite(finisherRoll) && finisherRoll < FINISHER_P1_CHANCE);
+      if (shouldFinish) {
+        this.startCleaverFinisher();
+        return;
+      }
       this.finishMeleeOrBackstep(playerPos);
     }
   }
@@ -1279,6 +1319,75 @@ export class BossAI {
       if (this.phaseElapsed >= GAP_CLOSER_RECOVERY_SEC - EPS) {
         this.enterNeutral();
       }
+    }
+  }
+
+  private startCleaverFinisher(): void {
+    this.state = 'ATTACK';
+    this.activeAttack = 'CLEAVER_FINISHER';
+    this.neutralTimer = 0;
+    this.phaseElapsed = 0;
+    this.attackElapsed = 0;
+    this.simplePhase = 'WINDUP';
+    this.beltPhase = 'NONE';
+    this.hasActiveHit = false;
+    this.activeHitSnapshot = null;
+    this.meleeStepTraveled = 0;
+  }
+
+  private updateCleaverFinisher(dt: number, playerPos: Vec3): void {
+    if (this.simplePhase === 'WINDUP') {
+      if (this.phaseElapsed < FINISHER_WINDUP_SEC - 0.14) {
+        this.faceTarget(playerPos, dt, 9);
+      }
+      this.applyMeleeStepIn(dt, FINISHER_STEP_IN, FINISHER_WINDUP_SEC);
+      this.phaseElapsed += dt;
+      if (this.phaseElapsed >= FINISHER_WINDUP_SEC - EPS) {
+        const overflow = Math.max(0, this.phaseElapsed - FINISHER_WINDUP_SEC);
+        this.simplePhase = 'ACTIVE';
+        this.phaseElapsed = overflow;
+        this.stepCleaverGroundSlamTriggered = true;
+        this.spawnActiveHit(
+          'CLEAVER_FINISHER',
+          FINISHER_DAMAGE,
+          FINISHER_KNOCKBACK,
+          60,
+          true,
+          FINISHER_RANGE,
+          FINISHER_ARC_DEG,
+        );
+      }
+      return;
+    }
+
+    if (this.simplePhase === 'ACTIVE') {
+      this.phaseElapsed += dt;
+      if (this.phaseElapsed >= FINISHER_ACTIVE_SEC - EPS) {
+        const overflow = Math.max(0, this.phaseElapsed - FINISHER_ACTIVE_SEC);
+        this.simplePhase = 'RECOVERY';
+        this.phaseElapsed = overflow;
+        this.hasActiveHit = false;
+        this.activeHitSnapshot = null;
+      }
+      return;
+    }
+
+    if (this.simplePhase === 'RECOVERY') {
+      this.phaseElapsed += dt;
+      if (this.phaseElapsed >= FINISHER_RECOVERY_SEC - EPS) {
+        this.finishMeleeOrBackstep(playerPos);
+      }
+    }
+  }
+
+  private applyMeleeStepIn(dt: number, totalDist: number, durationSec: number): void {
+    if (dt <= 0 || durationSec <= 0 || totalDist <= 0) return;
+    if (this.meleeStepTraveled >= totalDist - EPS) return;
+    const speed = totalDist / durationSec;
+    const stepDist = Math.min(totalDist - this.meleeStepTraveled, speed * dt);
+    if (stepDist > 0) {
+      this.applyVelocity((stepDist / dt) * Math.sin(this.yaw), (stepDist / dt) * Math.cos(this.yaw), dt);
+      this.meleeStepTraveled += stepDist;
     }
   }
 
@@ -1559,6 +1668,16 @@ export class BossAI {
     if (this.activeAttack === 'DOUBLE_SLASH') {
       return clamp(this.attackElapsed / DOUBLE_TOTAL_SEC, 0, 1);
     }
+    if (this.activeAttack === 'CLEAVER_FINISHER') {
+      const total = FINISHER_WINDUP_SEC + FINISHER_ACTIVE_SEC + FINISHER_RECOVERY_SEC;
+      const elapsed =
+        this.simplePhase === 'WINDUP'
+          ? this.phaseElapsed
+          : this.simplePhase === 'ACTIVE'
+            ? FINISHER_WINDUP_SEC + this.phaseElapsed
+            : FINISHER_WINDUP_SEC + FINISHER_ACTIVE_SEC + this.phaseElapsed;
+      return clamp(elapsed / Math.max(1e-4, total), 0, 1);
+    }
     if (this.activeAttack === 'BACKSTEP_RETREAT') {
       const dur = this.simplePhase === 'ACTIVE' ? BACKSTEP_DURATION_SEC : BACKSTEP_LAND_SEC;
       return clamp(this.phaseElapsed / Math.max(1e-4, dur), 0, 1);
@@ -1622,8 +1741,12 @@ export class BossAI {
       return 'LUNGE';
     }
 
-    if (this.activeAttack === 'CLOSE_SWIPE' || this.activeAttack === 'DOUBLE_SLASH') {
-      // Close-range attacks use armored fists; the leather belt hangs slack in hand.
+    if (
+      this.activeAttack === 'CLOSE_SWIPE' ||
+      this.activeAttack === 'DOUBLE_SLASH' ||
+      this.activeAttack === 'CLEAVER_FINISHER'
+    ) {
+      // Close-range attacks use the LeftHand executioner cleaver; the belt hangs slack.
       return 'IDLE';
     }
 
@@ -1683,6 +1806,7 @@ export class BossAI {
       staggeredThisStep,
       backstepTriggered: this.stepBackstepTriggered,
       fistSwingTriggered: this.stepFistSwingTriggered,
+      cleaverGroundSlamTriggered: this.stepCleaverGroundSlamTriggered,
       magicCastTriggered: this.stepMagicCastTriggered,
       magicSpearFireIndex: this.stepMagicSpearFireIndex,
       magicPillarSpawnTriggered: this.stepMagicPillarSpawnTriggered,
